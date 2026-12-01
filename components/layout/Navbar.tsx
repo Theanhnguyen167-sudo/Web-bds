@@ -272,46 +272,46 @@ export const Navbar: React.FC = () => {
                   animate={{ opacity: 1, scale: 1, y: 0 }}
                   exit={{ opacity: 0, scale: 0.95, y: 10 }}
                   transition={{ duration: 0.15 }}
-                  className="absolute right-0 mt-2 w-64 rounded-xl border border-slate-200 bg-white p-2 text-text-primary shadow-xl z-[110]"
+                  className="absolute right-0 mt-2 w-72 rounded-xl border border-slate-200 bg-white p-2 text-text-primary shadow-xl z-[110]"
                 >
                   {user ? (
-                    <div className="px-3 py-2 border-b border-slate-100 mb-1">
+                    <div className="px-3 py-2 border-b border-slate-100 mb-1.5">
                       <p className="text-xs font-bold text-text-primary truncate">{user.name}</p>
                       <p className="text-[11px] text-text-secondary truncate">{user.email}</p>
-                      <div className="mt-1.5 flex items-center gap-1.5">
-                        <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${user.package && user.package.toLowerCase() !== 'free'
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase whitespace-nowrap ${user.package && user.package.toLowerCase() !== 'free'
                           ? 'bg-amber-100 text-amber-800 border border-amber-200'
                           : 'bg-slate-100 text-slate-700 border border-slate-200'
                           }`}>
                           Gói {user.package || 'Free'}{user.package && user.package.toLowerCase() !== 'free' ? ' VIP' : ''}
                         </span>
                         {user.role === 'admin' && (
-                          <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-600 uppercase">
+                          <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-600 uppercase whitespace-nowrap">
                             Admin
                           </span>
                         )}
                         {user.role === 'owner' && (
-                          <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                          <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 whitespace-nowrap">
                             Chủ nhà
                           </span>
                         )}
-                        {user.role === 'agent' && (
-                          <span className="rounded bg-orange-100 px-1.5 py-0.5 text-[10px] font-bold text-orange-700">
+                        {(user.role === 'agent' || user.role === 'broker' || user.role === 'agency') && (
+                          <span className="rounded bg-orange-100 px-1.5 py-0.5 text-[10px] font-bold text-orange-700 whitespace-nowrap">
                             CTV Môi giới
                           </span>
                         )}
                         {(user.role === 'buyer' || user.role === 'user') && (
-                          <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-700">
+                          <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-700 whitespace-nowrap">
                             Khách hàng
                           </span>
                         )}
-                        <span className="text-[10px] text-text-muted">
+                        <span className="text-[10px] text-text-muted whitespace-nowrap">
                           {user.package && user.package.toLowerCase() !== 'free' ? `HSD: ${user.packageExpiry}` : 'Miễn phí'}
                         </span>
                       </div>
                     </div>
                   ) : (
-                    <div className="p-2.5 border-b border-slate-100 mb-1 bg-slate-50/70 rounded-lg">
+                    <div className="p-2.5 border-b border-slate-100 mb-1.5 bg-slate-50/70 rounded-lg">
                       <p className="text-xs font-bold text-text-primary">Tài khoản HaNoi Realty</p>
                       <p className="text-[11px] text-text-secondary mt-0.5">
                         Đăng nhập để đồng bộ tin đăng & lịch hẹn.
@@ -327,128 +327,146 @@ export const Navbar: React.FC = () => {
                     </div>
                   )}
 
-                  {user?.role === 'admin' && (
-                    <Link
-                      href="/admin"
-                      onClick={() => setUserDropdownOpen(false)}
-                      className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-bold text-orange-600 bg-orange-50 hover:bg-orange-100 transition-colors mb-1"
-                    >
-                      <ShieldCheck className="h-4 w-4 text-orange-600" />
-                      <span>Vào trang Quản trị (Admin)</span>
-                    </Link>
-                  )}
+                  {(() => {
+                    const isAgent = user?.role === 'agent' || user?.role === 'broker' || user?.role === 'agency';
+                    const isOwner = user?.role === 'owner';
+                    const isAdmin = user?.role === 'admin';
+                    const isBuyer = Boolean(user && !isAgent && !isOwner && !isAdmin);
 
-                  {/* Mục Thông báo tích hợp trong Tài khoản */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setUserDropdownOpen(false);
-                      setNotifOpen(true);
-                    }}
-                    className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-medium text-text-primary hover:bg-orange-50/70 transition-colors cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2">
-                      <Bell className="h-4 w-4 text-orange-500" />
-                      <span>Thông báo</span>
-                    </div>
-                    {unreadNotifCount > 0 ? (
-                      <span className="rounded-full bg-orange-100 text-orange-600 border border-orange-200 px-2 py-0.5 text-[10px] font-extrabold">
-                        {unreadNotifCount} mới
-                      </span>
-                    ) : (
-                      <span className="text-[10px] text-slate-400">Đã đọc hết</span>
-                    )}
-                  </button>
+                    return (
+                      <div className="space-y-0.5">
+                        {isAdmin && (
+                          <Link
+                            href="/admin"
+                            onClick={() => setUserDropdownOpen(false)}
+                            className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-bold text-orange-600 bg-orange-50 hover:bg-orange-100 transition-colors"
+                          >
+                            <ShieldCheck className="h-4 w-4 text-orange-600 shrink-0" />
+                            <span>Vào trang Quản trị (Admin)</span>
+                          </Link>
+                        )}
 
-                  {/* Lối vào Bàn làm việc Môi giới / CTV */}
-                  <Link
-                    href="/dashboard/broker"
-                    onClick={() => setUserDropdownOpen(false)}
-                    className="flex items-center justify-between rounded-lg px-3 py-2 text-xs font-bold text-blue-700 bg-blue-50/70 hover:bg-blue-100 transition-colors mb-1 border border-blue-200/60"
-                  >
-                    <div className="flex items-center gap-2">
-                      <Briefcase className="h-4 w-4 text-blue-600" />
-                      <span>Bàn làm việc Môi giới (CTV)</span>
-                    </div>
-                    <span className="text-[10px] font-extrabold bg-blue-600 text-white px-1.5 py-0.5 rounded-full">
-                      Kho mở
-                    </span>
-                  </Link>
+                        {/* Lối vào bảng điều khiển chính theo từng vai trò (tránh trùng lặp) */}
+                        {isAgent && (
+                          <Link
+                            href="/dashboard"
+                            onClick={() => setUserDropdownOpen(false)}
+                            className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-bold text-slate-800 bg-slate-50 hover:bg-slate-100 transition-colors"
+                          >
+                            <LayoutDashboard className="h-4 w-4 text-accent shrink-0" />
+                            <span>Quản lý BĐS & Khách hàng</span>
+                          </Link>
+                        )}
 
-                  <Link
-                    href="/dashboard"
-                    onClick={() => setUserDropdownOpen(false)}
-                    className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-text-primary hover:bg-slate-50 transition-colors"
-                  >
-                    <LayoutDashboard className="h-4 w-4 text-accent" />
-                    <span>Quản lý BĐS cá nhân</span>
-                  </Link>
+                        {isOwner && (
+                          <Link
+                            href="/dashboard"
+                            onClick={() => setUserDropdownOpen(false)}
+                            className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-bold text-slate-800 bg-slate-50 hover:bg-slate-100 transition-colors"
+                          >
+                            <LayoutDashboard className="h-4 w-4 text-accent shrink-0" />
+                            <span>Quản lý BĐS & Lịch hẹn</span>
+                          </Link>
+                        )}
 
-                  {user?.role !== 'owner' && (
-                    <Link
-                      href="/dashboard?tab=buyer-requests"
-                      onClick={() => setUserDropdownOpen(false)}
-                      className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-text-primary hover:bg-slate-50 transition-colors"
-                    >
-                      <Search className="h-4 w-4 text-orange-500" />
-                      <span>Nhu cầu mua của tôi</span>
-                    </Link>
-                  )}
+                        {isBuyer && (
+                          <>
+                            <Link
+                              href="/dashboard"
+                              onClick={() => setUserDropdownOpen(false)}
+                              className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-bold text-slate-800 bg-slate-50 hover:bg-slate-100 transition-colors"
+                            >
+                              <LayoutDashboard className="h-4 w-4 text-accent shrink-0" />
+                              <span>Quản lý tài khoản</span>
+                            </Link>
+                            <Link
+                              href="/dashboard?tab=buyer-requests"
+                              onClick={() => setUserDropdownOpen(false)}
+                              className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-text-primary hover:bg-slate-50 transition-colors"
+                            >
+                              <Search className="h-4 w-4 text-orange-500 shrink-0" />
+                              <span>Nhu cầu mua của tôi</span>
+                            </Link>
+                          </>
+                        )}
 
-                  {user?.role !== 'buyer' && (
-                    <Link
-                      href="/dashboard?tab=listings"
-                      onClick={() => setUserDropdownOpen(false)}
-                      className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-text-primary hover:bg-slate-50 transition-colors"
-                    >
-                      <Home className="h-4 w-4 text-blue-500" />
-                      <span>BĐS đã gửi bán</span>
-                    </Link>
-                  )}
+                        {/* Thông báo (khi đã đăng nhập) */}
+                        {user && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setUserDropdownOpen(false);
+                              setNotifOpen(true);
+                            }}
+                            className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-medium text-text-primary hover:bg-orange-50/70 transition-colors cursor-pointer"
+                          >
+                            <div className="flex items-center gap-2">
+                              <Bell className="h-4 w-4 text-orange-500 shrink-0" />
+                              <span>Thông báo</span>
+                            </div>
+                            {unreadNotifCount > 0 ? (
+                              <span className="rounded-full bg-orange-100 text-orange-600 border border-orange-200 px-2 py-0.5 text-[10px] font-extrabold whitespace-nowrap">
+                                {unreadNotifCount} mới
+                              </span>
+                            ) : (
+                              <span className="text-[10px] text-slate-400 whitespace-nowrap">Đã đọc hết</span>
+                            )}
+                          </button>
+                        )}
 
-                  <Link
-                    href="/dashboard?tab=saved"
-                    onClick={() => setUserDropdownOpen(false)}
-                    className="flex items-center justify-between rounded-lg px-3 py-2 text-xs font-medium text-text-primary hover:bg-slate-50 transition-colors"
-                  >
-                    <div className="flex items-center gap-2">
-                      <Heart className="h-4 w-4 text-red-500 fill-red-500" />
-                      <span>Tin đã lưu</span>
-                    </div>
-                    {savedListingIds.length > 0 && (
-                      <span className="rounded-full bg-red-100 text-red-600 px-2 py-0.5 text-[10px] font-extrabold">
-                        {savedListingIds.length}
-                      </span>
-                    )}
-                  </Link>
+                        {/* Tin đã lưu */}
+                        <Link
+                          href="/dashboard?tab=saved"
+                          onClick={() => setUserDropdownOpen(false)}
+                          className="flex items-center justify-between rounded-lg px-3 py-2 text-xs font-medium text-text-primary hover:bg-slate-50 transition-colors"
+                        >
+                          <div className="flex items-center gap-2">
+                            <Heart className="h-4 w-4 text-red-500 fill-red-500 shrink-0" />
+                            <span>Tin đã lưu</span>
+                          </div>
+                          {savedListingIds.length > 0 && (
+                            <span className="rounded-full bg-red-100 text-red-600 px-2 py-0.5 text-[10px] font-extrabold whitespace-nowrap">
+                              {savedListingIds.length}
+                            </span>
+                          )}
+                        </Link>
 
-                  <Link
-                    href="/pricing"
-                    onClick={() => setUserDropdownOpen(false)}
-                    className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-text-primary hover:bg-slate-50 transition-colors"
-                  >
-                    <Tag className="h-4 w-4 text-emerald-600" />
-                    <span>Nâng cấp gói VIP</span>
-                  </Link>
+                        {/* Nâng cấp gói VIP: chỉ hiện cho CTV / Chủ nhà */}
+                        {(isAgent || isOwner) && (
+                          <Link
+                            href="/pricing"
+                            onClick={() => setUserDropdownOpen(false)}
+                            className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-text-primary hover:bg-slate-50 transition-colors"
+                          >
+                            <Tag className="h-4 w-4 text-emerald-600 shrink-0" />
+                            <span>Nâng cấp gói VIP</span>
+                          </Link>
+                        )}
 
-                  <Link
-                    href="/danh-cho-moi-gioi"
-                    onClick={() => setUserDropdownOpen(false)}
-                    className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-text-primary hover:bg-slate-50 transition-colors"
-                  >
-                    <Briefcase className="h-4 w-4 text-slate-500" />
-                    <span>Chính sách Cộng tác viên (CTV)</span>
-                  </Link>
+                        {/* Chính sách CTV: chỉ hiện cho khách / chưa đăng nhập */}
+                        {(!user || isBuyer) && (
+                          <Link
+                            href="/danh-cho-moi-gioi"
+                            onClick={() => setUserDropdownOpen(false)}
+                            className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-text-primary hover:bg-slate-50 transition-colors"
+                          >
+                            <Briefcase className="h-4 w-4 text-slate-500 shrink-0" />
+                            <span>Đăng ký Cộng tác viên (CTV)</span>
+                          </Link>
+                        )}
 
-                  {user && (
-                    <button
-                      onClick={handleLogout}
-                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-danger hover:bg-red-50 transition-colors mt-1 border-t border-slate-100"
-                    >
-                      <LogOut className="h-4 w-4" />
-                      <span>Đăng xuất</span>
-                    </button>
-                  )}
+                        {user && (
+                          <button
+                            onClick={handleLogout}
+                            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-danger hover:bg-red-50 transition-colors mt-1 border-t border-slate-100 cursor-pointer"
+                          >
+                            <LogOut className="h-4 w-4 shrink-0" />
+                            <span>Đăng xuất</span>
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </motion.div>
               )}
             </AnimatePresence>
@@ -597,24 +615,7 @@ export const Navbar: React.FC = () => {
                     </Link>
                   )}
 
-                  {/* Lối vào Bàn làm việc Môi giới (Mobile) */}
-                  <Link
-                    href="/dashboard/broker"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={`flex items-center justify-between rounded-lg border px-3 py-2 text-xs font-bold ${isScrolled
-                      ? 'bg-blue-50 border-blue-200 text-blue-700'
-                      : 'bg-blue-500/20 border-blue-500/40 text-blue-300'
-                      }`}
-                  >
-                    <div className="flex items-center gap-2">
-                      <Briefcase className="h-4 w-4" />
-                      <span>Bàn làm việc Môi giới (CTV)</span>
-                    </div>
-                    <span className="text-[10px] font-extrabold bg-blue-600 text-white px-2 py-0.5 rounded-full">
-                      Kho mở
-                    </span>
-                  </Link>
-
+                  {/* Lối vào bảng điều khiển chính theo vai trò (Mobile) */}
                   <Link
                     href="/dashboard"
                     onClick={() => setMobileMenuOpen(false)}
@@ -624,7 +625,13 @@ export const Navbar: React.FC = () => {
                       }`}
                   >
                     <LayoutDashboard className="h-4 w-4 text-accent" />
-                    <span>Dashboard ({user.name})</span>
+                    <span>
+                      {(user.role === 'agent' || user.role === 'broker' || user.role === 'agency')
+                        ? 'Quản lý BĐS & Khách hàng'
+                        : user.role === 'owner'
+                          ? 'Quản lý BĐS & Lịch hẹn'
+                          : `Quản lý tài khoản (${user.name})`}
+                    </span>
                   </Link>
                   <Link
                     href="/dashboard?tab=saved"

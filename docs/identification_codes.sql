@@ -109,6 +109,7 @@ CREATE INDEX IF NOT EXISTS idx_contracts_listing_code ON public.contracts(listin
 
 -- Trigger cập nhật updated_at
 CREATE OR REPLACE FUNCTION public.fn_set_updated_at()
+
 RETURNS TRIGGER AS $$
 BEGIN
   NEW.updated_at = NOW();
