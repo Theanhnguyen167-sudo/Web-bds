@@ -260,11 +260,28 @@ export default function AuthPageContent({
         extraMetadata
       );
 
-      const userId = res?.data?.user?.id || `user_${Date.now()}`;
+      if (res.error) {
+        const message = res.error.code === 'user_already_exists'
+          ? 'Email đã đăng ký. Hãy đăng nhập hoặc đặt lại mật khẩu.'
+          : res.error.code === 'over_email_send_rate_limit'
+            ? 'Đã đạt giới hạn gửi email. Vui lòng thử lại sau.'
+            : res.error.message;
+        throw new Error(message);
+      }
+      if (!res.data?.user || res.data.user.identities?.length === 0) {
+        throw new Error('Chưa tạo được tài khoản mới. Nếu đã đăng ký, hãy đăng nhập hoặc đặt lại mật khẩu.');
+      }
+      if (!res.data.session) {
+        addToast('Hãy mở email xác nhận tài khoản trước khi đăng nhập.', 'info');
+        setPassword('');
+        router.push('/login');
+        return;
+      }
+      const userId = res.data.user.id;
 
       // 2. Lưu trữ và đồng bộ vai trò vào bảng users trong Supabase
       try {
-        await fetch('/api/sync-user', {
+        const sync = await fetch('/api/sync-user', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -275,8 +292,10 @@ export default function AuthPageContent({
             role: registerRole,
           }),
         });
+        if (!sync.ok || !(await sync.json()).success) throw new Error('Profile sync failed');
       } catch (syncErr) {
-        console.warn('Sync user route warning:', syncErr);
+        addToast('Đã tạo tài khoản nhưng chưa lưu được hồ sơ. Hãy đăng nhập lại để đồng bộ.', 'error');
+        return;
       }
 
       // 3. Cập nhật phiên đăng nhập Client
@@ -320,11 +339,13 @@ export default function AuthPageContent({
         // 1. Xác thực tài khoản với Supabase Auth
         const res = await signInWithEmail(email.trim(), password);
 
-        if (res?.error && !res?.data?.user) {
-          throw new Error(res.error.message || 'Email hoặc mật khẩu không chính xác!');
+        if (res.error || !res.data?.session || !res.data.user) {
+          if (res.error?.code === 'email_not_confirmed') throw new Error('Bạn cần xác nhận email trước khi đăng nhập.');
+          if (res.error?.code === 'invalid_credentials') throw new Error('Email hoặc mật khẩu chưa đúng. Nếu vừa đăng ký, hãy kiểm tra email xác nhận.');
+          throw new Error(res.error?.message || 'Không tạo được phiên đăng nhập.');
         }
 
-        const authUser = res?.data?.user;
+        const authUser = res.data.user;
         const authMeta = authUser?.user_metadata || {};
 
         let userRole = authMeta.role || '';
@@ -334,7 +355,16 @@ export default function AuthPageContent({
         // 2. Tra cứu vai trò tài khoản đã lưu trong Supabase Database
         try {
           const syncRes = await fetch(`/api/sync-user?email=${encodeURIComponent(email.trim())}`);
-          const syncJson = await syncRes.json();
+          const syncJson = syncRes.status === 404
+            ? await fetch('/api/sync-user', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  id: authUser.id, email: authUser.email, full_name: userName,
+                  phone: authMeta.phone || '', role: ['agent', 'owner'].includes(authMeta.role) ? authMeta.role : 'buyer',
+                }),
+              }).then(response => response.json())
+            : await syncRes.json();
           if (syncJson?.success && syncJson?.data) {
             const dbData = syncJson.data;
             userRole = dbData.businessRole || dbData.notification_preferences?.business_role || dbData.role || userRole;
@@ -355,7 +385,7 @@ export default function AuthPageContent({
           ...mockUser,
           agentCode: undefined,
           referredByAgentCode: undefined,
-          id: authUser?.id || `user_${Date.now()}`,
+          id: authUser.id,
           name: userName,
           email: email.trim(),
           phone: userPhone,

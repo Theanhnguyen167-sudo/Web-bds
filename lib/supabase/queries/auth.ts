@@ -10,10 +10,7 @@ export async function signUpWithEmail(
 ) {
   try {
     const supabase = createClient();
-    const timeoutPromise = new Promise<{ data: any; error: any }>((_, reject) =>
-      setTimeout(() => reject(new Error('Supabase Auth timeout')), 4000)
-    );
-    const authPromise = supabase.auth.signUp({
+    return await supabase.auth.signUp({
       email,
       password,
       options: {
@@ -26,27 +23,6 @@ export async function signUpWithEmail(
       },
     });
 
-    const { data, error } = (await Promise.race([authPromise, timeoutPromise])) as any;
-
-    if (data?.user) {
-      await (supabase.from('users') as any)
-        .upsert(
-          {
-            id: data.user.id,
-            email,
-            full_name: fullName,
-            role: role === 'admin' ? 'admin' : role === 'agent' ? 'agent' : 'user',
-            phone: phone || null,
-            notification_preferences: {
-              business_role: role,
-            },
-          },
-          { onConflict: 'email' }
-        )
-        .catch(() => {});
-    }
-
-    return { data, error };
   } catch (err: any) {
     return { data: null, error: err };
   }
@@ -55,11 +31,7 @@ export async function signUpWithEmail(
 export async function signInWithEmail(email: string, password: string) {
   try {
     const supabase = createClient();
-    const timeoutPromise = new Promise<{ data: any; error: any }>((_, reject) =>
-      setTimeout(() => reject(new Error('Supabase Auth timeout')), 2000)
-    );
-    const authPromise = supabase.auth.signInWithPassword({ email, password });
-    return (await Promise.race([authPromise, timeoutPromise])) as any;
+    return await supabase.auth.signInWithPassword({ email, password });
   } catch (err: any) {
     return { data: null, error: err };
   }
