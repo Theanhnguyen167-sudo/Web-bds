@@ -499,7 +499,7 @@ export function SearchContent({
           <AnimatePresence mode="wait">
             
             {/* DETAIL PREVIEW (DESKTOP SPLIT VIEW KHI CHỌN 1 BĐS) */}
-            {isPreviewOpen && (selectedListing || isLoadingSelected || selectedListingError) ? (
+            {isPreviewOpen && viewMode !== 'map' && (selectedListing || isLoadingSelected || selectedListingError) ? (
               <motion.div
                 key={`preview-${selectedListingId}`}
                 initial={{ opacity: 0, x: 20 }}
@@ -536,7 +536,13 @@ export function SearchContent({
                   hoveredListingId={hoveredListingId}
                   targetDistrict={filters.district}
                   onMarkerClick={(id) => {
-                    handleListingSelect(id);
+                    setSelectedListingId(id);
+                    setIsPreviewOpen(false);
+                    if (typeof window !== 'undefined') {
+                      const currentParams = new URLSearchParams(window.location.search);
+                      currentParams.set('listingId', id);
+                      router.replace(`${pathname}?${currentParams.toString()}`, { scroll: false });
+                    }
                     setSidebarTab('listings');
                   }}
                   onMarkerHover={setHoveredListingId}
@@ -622,7 +628,7 @@ export function SearchContent({
 
       {/* ━━ MOBILE BOTTOM SHEET FOR DETAIL PREVIEW ━━ */}
       <AnimatePresence>
-        {isPreviewOpen && (selectedListing || isLoadingSelected || selectedListingError) && (
+        {isPreviewOpen && viewMode !== 'map' && (selectedListing || isLoadingSelected || selectedListingError) && (
           <div className="md:hidden fixed inset-0 z-50 flex flex-col justify-end bg-black/60 backdrop-blur-xs">
             <motion.div
               initial={{ y: '100%' }}

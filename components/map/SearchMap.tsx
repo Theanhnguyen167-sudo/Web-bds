@@ -232,26 +232,27 @@ export default function SearchMap({
         // Hover events
         marker.on('mouseover', () => {
           onMarkerHover?.(listing.id)
+          const point = map.latLngToContainerPoint(marker.getLatLng())
+          setPopupPosition({ x: point.x, y: point.y })
+          setPopupListing(listing)
+          setActivePopupId(listing.id)
           const el = marker.getElement()?.querySelector('.pin-bubble')
           if (el) el.classList.add('hovered')
         })
 
         marker.on('mouseout', () => {
           onMarkerHover?.(null)
+          setActivePopupId(current => current === listing.id ? null : current)
+          setPopupListing(current => current?.id === listing.id ? null : current)
           const el = marker.getElement()?.querySelector('.pin-bubble')
           if (el) el.classList.remove('hovered')
         })
 
-        // Click → show popup + notify parent
-        marker.on('click', (e: any) => {
-          const containerPoint = map.latLngToContainerPoint(e.latlng)
-          setPopupPosition({ x: containerPoint.x, y: containerPoint.y })
-          setPopupListing(listing)
-          setActivePopupId(listing.id)
+        // Click selects the listing and moves the map center without changing zoom.
+        marker.on('click', () => {
           onMarkerClick?.(listing.id)
+          map.panTo(marker.getLatLng(), { animate: false })
           
-          // Pan map so popup is visible
-          map.panTo([listing.lat, listing.lng], { animate: true, duration: 0.3 })
         })
 
         marker.addTo(map)
@@ -944,13 +945,13 @@ export default function SearchMap({
             transition={{ type: 'spring', stiffness: 400, damping: 28 }}
             style={{
               position: 'absolute',
-              left: Math.min(popupPosition.x - 150, (mapRef.current?.offsetWidth || 700) - 310),
-              top: Math.max(popupPosition.y - 220, 10),
+              left: Math.max(8, Math.min(popupPosition.x + 14, (mapRef.current?.offsetWidth || 700) - 252)),
+              top: Math.max(8, Math.min(popupPosition.y - 78, (mapRef.current?.offsetHeight || 600) - 176)),
               zIndex: 450,
             }}
             className="hidden sm:block bg-white dark:bg-gray-800 rounded-2xl shadow-2xl 
                        border border-gray-200 dark:border-gray-700 
-                       overflow-hidden w-[300px]"
+                       overflow-hidden w-[238px]"
           >
             {/* Close */}
             <motion.button
@@ -1052,7 +1053,7 @@ export default function SearchMap({
               animate={{ y: 0 }}
               exit={{ y: '100%' }}
               transition={{ type: 'spring', damping: 28, stiffness: 300 }}
-              className="relative w-full bg-white dark:bg-slate-900 rounded-t-3xl shadow-2xl border-t border-slate-200 dark:border-slate-800 p-4 pb-6 pointer-events-auto max-h-[75dvh] overflow-y-auto touch-manipulation"
+              className="relative w-full bg-white dark:bg-slate-900 rounded-t-3xl shadow-2xl border-t border-slate-200 dark:border-slate-800 p-3 pb-4 pointer-events-auto max-h-[42dvh] overflow-y-auto touch-manipulation"
             >
               {/* Drag Handle Bar */}
               <div className="w-12 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-3" />
