@@ -1,8 +1,7 @@
 'use client';
 
-import { readProfile, accountFetch } from '@/lib/firebase/request';
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { mockUser, ListingItem } from '@/lib/mock-data';
+import { mockListings, mockUser, ListingItem } from '@/lib/mock-data';
 import { createClient } from '@/lib/supabase/client';
 import { toggleSavedListing, getSavedListings } from '@/lib/supabase/queries/saved';
 import { PlanningZoneItem, DEFAULT_PLANNING_ZONES } from '@/lib/planning/planning-utils';
@@ -47,7 +46,6 @@ export interface ToastItem {
 }
 
 interface AppContextType {
-  authReady: boolean;
   user: typeof mockUser | null;
   setUser: React.Dispatch<React.SetStateAction<typeof mockUser | null>>;
   upgradeUserPackage: (packageId: string, billing?: 'monthly' | 'yearly') => void;
@@ -101,9 +99,48 @@ export const saveStoredUserListings = (items: ListingItem[]) => {
 };
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<typeof mockUser | null>(null);
-  const generation = React.useRef(0);
-  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<typeof mockUser | null>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const stored = localStorage.getItem('hanoi_current_user');
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (parsed && typeof parsed === 'object') {
+            // Đảm bảo mỗi tài khoản chỉ có 1 mã định danh tương ứng đúng vai trò đăng ký
+            if (parsed.role !== 'agent' && parsed.role !== 'broker' && parsed.role !== 'agency') {
+              delete parsed.agentCode;
+              delete parsed.agent_code;
+            }
+            if (parsed.role !== 'owner') {
+              delete parsed.ownerCode;
+              delete parsed.owner_code;
+            }
+            return parsed;
+          }
+        }
+      } catch {}
+    }
+    const defaultSeller = TEST_SELLERS_LIST[0];
+    const defaultPkgDef = getPackageDefinition(defaultSeller.package || 'pro');
+    return {
+      id: defaultSeller.id,
+      name: defaultSeller.name,
+      email: defaultSeller.email,
+      phone: defaultSeller.phone,
+      role: 'agent',
+      package: defaultPkgDef.name,
+      packageExpiry: '2026-12-31',
+      aiReportsUsed: 3,
+      aiReportsLimit: defaultPkgDef.limits.aiReports,
+      listingsCount: 2,
+      listingsLimit: defaultPkgDef.limits.maxListings,
+      listingDurationDays: defaultPkgDef.limits.listingDurationDays,
+      featuredListingsUsed: 1,
+      featuredListingsLimit: defaultPkgDef.limits.featuredListings,
+      activeListings: 1,
+      avatar: defaultSeller.avatar,
+    };
+  });
 
   // Nâng cấp / Chuyển đổi gói cước hội viên và áp dụng tức thì
   const upgradeUserPackage = (packageId: string, billing: 'monthly' | 'yearly' = 'monthly') => {
@@ -178,7 +215,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return true;
   };
 
-  // Chỉ lưu thông tin hiển thị, quyền do API xác minh lại ở mỗi yêu cầu.
+  // Tự động lưu user vào localStorage khi user thay đổi để duy trì session giữa các portal
   useEffect(() => {
     if (user && typeof window !== 'undefined') {
       try {
@@ -196,7 +233,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [user]);
 
-  const [listings, setListings] = useState<ListingItem[]>([]);
+  const [listings, setListings] = useState<ListingItem[]>(() => {
+    return getLocalListings();
+  });
 
   // Lắng nghe cập nhật real-time từ Single Source of Truth
   useEffect(() => {
@@ -204,24 +243,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setListings(getLocalListings());
     };
     window.addEventListener(EVENT_LISTINGS_UPDATED, handleSync);
-
+    window.addEventListener('storage', (e) => {
+      if (e.key === USER_LISTINGS_STORAGE_KEY) handleSync();
+    });
     return () => {
       window.removeEventListener(EVENT_LISTINGS_UPDATED, handleSync);
     };
   }, []);
-  const [savedListingIds, setSavedListingIds] = useState<string[]>([]);
-  const saveVersion = React.useRef(0);
-
-  useEffect(() => {
-    if (!user?.id || !firebaseAuth.currentUser) return;
-    const snapshot = ++saveVersion.current;
-    const controller = new AbortController();
-    accountFetch('/api/saved-listings', { signal: controller.signal })
-      .then(res => res.json()).then(json => {
-        if (snapshot === saveVersion.current && !controller.signal.aborted && json.success) setSavedListingIds(json.data);
-      }).catch(() => { if (!controller.signal.aborted) addToast('Chưa tải được Giỏ nhà.', 'warning'); });
-    return () => controller.abort();
-  }, [user?.id]);
+  const [savedListingIds, setSavedListingIds] = useState<string[]>(['1', '3']);
   const [activeListingId, setActiveListingId] = useState<string | null>(null);
   const [hoveredListingId, setHoveredListingId] = useState<string | null>(null);
   const [showPlanningOverlay, setShowPlanningOverlay] = useState<boolean>(true);
@@ -236,27 +265,200 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
   const [selectedPlanningZoneId, setSelectedPlanningZoneId] = useState<string | null>(null);
 
-  useEffect(() => {
-    let version = 0;
-    const unsubscribe = onAuthStateChanged(firebaseAuth, async session => {
-      const request = ++version;
-      generation.current++;
-      saveLocalListings([]);
-      setAuthReady(false);
-      try { localStorage.removeItem('hanoi_current_user'); } catch {}
-      setUser(null);
-      setSavedListingIds([]);
-      if (session) {
-        try {
-          const profile = await readProfile(session);
-          if (request === version) setUser(profile);
-        } catch {
-          // Registration initializes the profile after Firebase creates the identity.
-        }
+  // Helper function to sync user profile from Supabase
+  const syncSupabaseUser = async (sessionUser: any) => {
+    if (!sessionUser) return;
+    try {
+      const supabase = createClient();
+      // Try to fetch custom profile from public.users table
+      const { data } = await supabase
+        .from('users')
+        .select('*')
+        .eq('id', sessionUser.id)
+        .maybeSingle();
+      const profile = data as any;
+
+      const fullName =
+        profile?.full_name ||
+        sessionUser.user_metadata?.full_name ||
+        sessionUser.user_metadata?.name ||
+        sessionUser.email?.split('@')[0] ||
+        'Thành viên';
+
+      const avatar =
+        profile?.avatar_url ||
+        sessionUser.user_metadata?.avatar_url ||
+        sessionUser.user_metadata?.picture ||
+        'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80';
+
+      const validDbRoles = ['admin', 'tpkd', 'agent', 'broker', 'owner', 'buyer'];
+      const userRole = profile?.role && validDbRoles.includes(profile.role) ? profile.role : 'buyer';
+      const verificationStatus = profile?.verification_status || (userRole === 'admin' ? 'verified' : 'pending');
+
+      // Gói dịch vụ: Mặc định luôn là 'Free'. Chỉ nhận gói cao hơn nếu user đã thanh toán trong DB hoặc là admin
+      let userPackage = 'Free';
+      let packageExpiry = 'Vĩnh viễn';
+
+      if (userRole === 'admin') {
+        userPackage = 'tpkd';
+        packageExpiry = '2026-12-31';
+      } else if (profile?.package && profile.package.toLowerCase() !== 'free') {
+        userPackage = profile.package;
+        packageExpiry = profile.package_expires_at || profile.packageExpiry || '2026-12-31';
       }
-      if (request === version) setAuthReady(true);
-    });
-    return () => { version++; unsubscribe(); };
+
+      const pkgDef = getPackageDefinition(userPackage);
+
+      setUser({
+        id: sessionUser.id,
+        name: fullName,
+        email: sessionUser.email || 'user@example.com',
+        phone: profile?.phone || sessionUser.user_metadata?.phone || '',
+        role: userRole,
+        verificationStatus: verificationStatus,
+        avatar: avatar,
+        agentCode: (userRole === 'agent') ? (profile?.agent_code || 'MG-00102') : undefined,
+        ownerCode: (userRole === 'owner') ? (profile?.owner_code || 'CN-00086') : undefined,
+        referredByAgentCode: profile?.referred_by_agent_code || undefined,
+        package: pkgDef.name,
+        packageExpiry: packageExpiry,
+        listingsCount: 0,
+        listingsLimit: pkgDef.limits.maxListings,
+        listingDurationDays: pkgDef.limits.listingDurationDays,
+        featuredListingsUsed: 0,
+        featuredListingsLimit: pkgDef.limits.featuredListings,
+        activeListings: 0,
+        aiReportsUsed: 0,
+        aiReportsLimit: pkgDef.limits.aiReports,
+      });
+
+      // Fetch saved listings from Supabase
+      try {
+        const { data: savedData } = await getSavedListings(sessionUser.id);
+        if (savedData && savedData.length > 0) {
+          setSavedListingIds(savedData.map((s: any) => s.listing_id));
+        }
+      } catch {
+        // Keep local saved state
+      }
+    } catch (e) {
+      console.error('Error syncing Supabase user:', e);
+    }
+  };
+
+  const syncFirebaseUser = async (fbUser: FirebaseUser) => {
+    try {
+      const email = fbUser.email || 'user@example.com';
+      const fullName = fbUser.displayName || email.split('@')[0];
+      const avatar = fbUser.photoURL || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(fullName)}`;
+
+      // Đồng bộ thông tin người dùng lên bảng public.users của Supabase qua API an toàn
+      let dbUser: any = null;
+      try {
+        const syncRes = await fetch('/api/sync-user', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: fbUser.uid,
+            email: email,
+            full_name: fullName,
+            avatar_url: avatar,
+            phone: fbUser.phoneNumber || '',
+          }),
+        });
+        const syncJson = await syncRes.json();
+        dbUser = syncJson?.data;
+      } catch (dbErr) {
+        console.warn('Sync to Supabase users table notice:', dbErr);
+      }
+
+      const validRoles = ['admin', 'tpkd', 'agent', 'broker', 'owner', 'buyer'];
+      const userRole = dbUser?.role && validRoles.includes(dbUser.role) ? dbUser.role : 'buyer';
+      const verificationStatus = dbUser?.verification_status || (userRole === 'admin' ? 'verified' : 'pending');
+
+      let userPackage = 'Free';
+      let packageExpiry = 'Vĩnh viễn';
+
+      if (userRole === 'admin') {
+        userPackage = 'tpkd';
+        packageExpiry = '2026-12-31';
+      } else if (dbUser?.package && dbUser.package.toLowerCase() !== 'free') {
+        userPackage = dbUser.package;
+        packageExpiry = dbUser.package_expires_at || dbUser.packageExpiry || '2026-12-31';
+      }
+
+      const fbPkgDef = getPackageDefinition(userPackage);
+
+      setUser({
+        id: fbUser.uid,
+        name: fullName,
+        email: email,
+        phone: fbUser.phoneNumber || '',
+        role: userRole,
+        verificationStatus: verificationStatus,
+        avatar: avatar,
+        agentCode: ((userRole as string) === 'agent') ? (dbUser?.agent_code || dbUser?.agentCode || 'MG-00102') : undefined,
+        ownerCode: ((userRole as string) === 'owner') ? (dbUser?.owner_code || dbUser?.ownerCode || 'CN-00086') : undefined,
+        referredByAgentCode: dbUser?.referred_by_agent_code || dbUser?.referredByAgentCode || undefined,
+        package: fbPkgDef.name,
+        packageExpiry: packageExpiry,
+        listingsCount: 0,
+        listingsLimit: fbPkgDef.limits.maxListings,
+        listingDurationDays: fbPkgDef.limits.listingDurationDays,
+        featuredListingsUsed: 0,
+        featuredListingsLimit: fbPkgDef.limits.featuredListings,
+        activeListings: 0,
+        aiReportsUsed: 0,
+        aiReportsLimit: fbPkgDef.limits.aiReports,
+      });
+    } catch (e) {
+      console.error('Error syncing Firebase user:', e);
+    }
+  };
+
+  // Auth State Listeners (Supabase & Firebase)
+  useEffect(() => {
+    // 1. Firebase Auth listener
+    let unsubscribeFb: (() => void) | undefined;
+    try {
+      unsubscribeFb = onAuthStateChanged(firebaseAuth, (fbUser: FirebaseUser | null) => {
+        if (fbUser) {
+          syncFirebaseUser(fbUser);
+        }
+      });
+    } catch (fbErr) {
+      console.warn('Firebase auth listener error:', fbErr);
+    }
+
+    // 2. Supabase Auth listener
+    let unsubscribeSb: (() => void) | undefined;
+    try {
+      const supabase = createClient();
+
+      supabase.auth.getSession().then(({ data: { session } }) => {
+        if (session?.user && !firebaseAuth.currentUser) {
+          syncSupabaseUser(session.user);
+        }
+      });
+
+      const {
+        data: { subscription },
+      } = supabase.auth.onAuthStateChange(async (event, session) => {
+        if (session?.user) {
+          await syncSupabaseUser(session.user);
+        } else if (event === 'SIGNED_OUT' && !firebaseAuth.currentUser) {
+          setUser(null);
+        }
+      });
+      unsubscribeSb = () => subscription.unsubscribe();
+    } catch {
+      // Offline fallback
+    }
+
+    return () => {
+      if (unsubscribeFb) unsubscribeFb();
+      if (unsubscribeSb) unsubscribeSb();
+    };
   }, []);
 
   const addToast = (message: string, type: ToastItem['type'] = 'success') => {
@@ -273,70 +475,91 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
-  const saving = React.useRef(new Set<string>());
   const handleToggleSaveListing = async (id: string) => {
-    if (saving.current.has(id)) return;
     if (!user) {
       addToast('Đăng nhập để lưu bất động sản này', 'warning');
       return;
     }
-    saveVersion.current++;
-    saving.current.add(id);
-    const identity = firebaseAuth.currentUser?.uid;
     const isSaved = savedListingIds.includes(id);
+    if (isSaved) {
+      setSavedListingIds((prev) => prev.filter((item) => item !== id));
+      addToast('Đã bỏ lưu bất động sản khỏi danh sách', 'info');
+    } else {
+      setSavedListingIds((prev) => [...prev, id]);
+      addToast('❤️ Đã lưu vào danh sách yêu thích & giỏ nhà', 'success');
+
+      // Ghi nhận liên kết BĐS đã lưu kèm chuyên viên môi giới giới thiệu (nếu có)
+      if (typeof window !== 'undefined') {
+        try {
+          const raw = localStorage.getItem('hanoi_realty_saved_items');
+          const list = raw ? JSON.parse(raw) : [];
+          const matchedListing = listings.find((l) => l.id === id);
+          const itemCode = matchedListing ? getListingIdentifier(matchedListing) : undefined;
+          const entry = {
+            listingId: id,
+            listingCode: itemCode,
+            listingTitle: matchedListing?.title,
+            savedAt: new Date().toISOString(),
+            brokerReferralCode: user.referredByAgentCode || undefined,
+            buyerId: user.id,
+            buyerName: user.name,
+          };
+          localStorage.setItem('hanoi_realty_saved_items', JSON.stringify([entry, ...list.filter((x: any) => x.listingId !== id)]));
+        } catch {}
+      }
+    }
+
+    // Attempt Supabase sync if user logged in
     try {
-      const response = await accountFetch('/api/saved-listings', {
-        method: isSaved ? 'DELETE' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ listingId: id }),
-      });
-      if (!response.ok || !(await response.json()).success) throw new Error();
-      if (firebaseAuth.currentUser?.uid !== identity) return;
-      setSavedListingIds(prev => isSaved ? prev.filter(item => item !== id) : [...new Set([...prev, id])]);
-      addToast(isSaved ? 'Đã bỏ lưu bất động sản' : 'Đã lưu vào Giỏ nhà', 'success');
+      const supabase = createClient();
+      const { data: sessionData } = await supabase.auth.getSession();
+      if (sessionData?.session?.user) {
+        await toggleSavedListing(sessionData.session.user.id, id);
+      }
     } catch {
-      addToast('Chưa cập nhật được Giỏ nhà. Vui lòng thử lại.', 'error');
-    } finally { saving.current.delete(id); }
+      // Local state already updated
+    }
   };
 
-
+  // Hàm tải các tin đăng từ Supabase (cả active và pending của người dùng)
   const refreshListings = async () => {
-    const request = ++generation.current;
     try {
-      const endpoint = user?.role === 'admin' ? '/api/listings?status=all' : '/api/listings?status=active';
-      const res = await accountFetch(endpoint);
-      if (!res.ok) throw new Error('Không tải được kho hàng.');
-      const own = user && user.role !== 'admin' ? await accountFetch('/api/listings?author=me&status=all') : null;
-      if (own && !own.ok) throw new Error('Không tải được hồ sơ đã gửi.');
+      const res = await fetch('/api/listings?status=all');
       let supabaseListings: ListingItem[] = [];
       if (res.ok) {
         const json = await res.json();
-        if (own) {
-          const mine = await own.json();
-          if (!mine.success) throw new Error('Chưa tải được tin cá nhân.');
-          json.data = [...new Map([...json.data, ...mine.data].map(row => [row.id, row])).values()];
-        }
-        if (!json.success || !Array.isArray(json.data)) throw new Error();
-        if (json.data.length > 0) {
+        if (json.success && json.data && json.data.length > 0) {
           supabaseListings = json.data.map((row: any) => {
-            const coords = parseLocationCoordinates(row.geom || row.location, row.district);
+            const coords = parseLocationCoordinates(row.location, row.district);
             const lat = typeof row.lat === 'number' && !isNaN(row.lat) && row.lat !== 0 ? row.lat : coords.lat;
             const lng = typeof row.lng === 'number' && !isNaN(row.lng) && row.lng !== 0 ? row.lng : coords.lng;
 
-            const area = Number(row.area) || 0;
-            const price = Number(row.price) || 0;
+            const area = Number(row.area) || 75;
+            const price = Number(row.price) || 8500000000;
             const pricePerM2 = row.price_per_m2 || Math.round(price / (area || 1));
 
-            const autoDesc = row.description || '';
+            const rawTitle = row.title?.trim() || 'bất động sản';
+            const formattedTitle = rawTitle.toLowerCase().startsWith('bán') ? rawTitle : `Bán ${rawTitle}`;
+
+            const autoDesc =
+              row.description && row.description.trim().length > 10
+                ? row.description
+                : `${formattedTitle} vị trí đắc địa tại ${row.address || row.district || 'Hà Nội'}.
+- Diện tích: ${area}m², mặt tiền rộng thoáng, ô tô đỗ cửa hoặc vào nhà thuận tiện.
+- Thiết kế hiện đại ${row.floors || 4} tầng kiên cố, công năng tối ưu gồm ${row.bedrooms || 3} phòng ngủ, ${row.bathrooms || 2} phòng tắm khép kín, phòng khách và phòng bếp sang trọng.
+- Vị trí trung tâm khu vực ${row.district || 'Hà Nội'}, hạ tầng đồng bộ, gần trường học các cấp, bệnh viện, chợ dân sinh và trung tâm thương mại.
+- Pháp lý: ${row.legal_status || 'Sổ đỏ chính chủ, pháp lý minh bạch'}, sẵn sàng công chứng sang tên ngay trong ngày.
+- Thích hợp an cư lâu dài, mở văn phòng đại diện hoặc đầu tư cho thuê sinh lời cao.`;
+
             return {
-              id: row.id, code: row.listing_code, listing_code: row.listing_code, propertyCode: row.listing_code, rejectionReason: row.rejection_reason,
+              id: row.id,
               title: row.title,
               price,
               pricePerM2,
               area,
-              floors: row.floors ?? 0,
-              bedrooms: row.bedrooms ?? 0,
-              bathrooms: row.bathrooms ?? 0,
+              floors: row.floors || 4,
+              bedrooms: row.bedrooms || 3,
+              bathrooms: row.bathrooms || 2,
               address: row.address,
               district: row.district,
               ward: row.ward || '',
@@ -346,12 +569,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               images: normalizeListingImages(row.images, row.property_type),
               status: row.status || 'active',
               isFeatured: row.is_featured || false,
-              views: row.views ?? row.views_count ?? 0,
+              views: row.views || 48,
               createdAt: row.created_at ? row.created_at.split('T')[0] : new Date().toISOString().split('T')[0],
               planningZone: row.planning_zone || 'Đất ở đô thị',
               planningYear: 2030,
-              legalStatus: row.legal_status || 'Chưa cập nhật',
-              direction: row.direction || 'Chưa cập nhật',
+              legalStatus: row.legal_status || 'Sổ đỏ chính chủ',
+              direction: row.direction || 'Đông Nam',
               description: autoDesc,
               userId: row.user_id,
               ownerId: row.user_id,
@@ -366,27 +589,74 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
 
-      if (request === generation.current) saveLocalListings(supabaseListings);
-    } catch {
-      if (request === generation.current) addToast('Không tải được dữ liệu kho hàng. Vui lòng tải lại.', 'warning');
+      // Giữ nguyên các tin do người dùng đã đăng lưu ở localStorage
+      const localStored = getStoredUserListings();
+      const sbMap = new Map(supabaseListings.map(s => [s.id, s]));
+      const mergedLocals = localStored.map(item => {
+        if (sbMap.has(item.id)) {
+          const remote = sbMap.get(item.id)!;
+          return {
+            ...item,
+            ...remote,
+            images: normalizeListingImages(remote.images && remote.images.length > 0 ? remote.images : item.images, item.type),
+            lat: remote.lat || item.lat,
+            lng: remote.lng || item.lng,
+          };
+        }
+        // Tự động sửa các tin local cũ nếu bị dính default Cầu Giấy (21.0315, 105.7825) dù quận khác
+        if (
+          item.district &&
+          item.district !== 'Cầu Giấy' &&
+          Math.abs(item.lat - 21.0315) < 0.002 &&
+          Math.abs(item.lng - 105.7825) < 0.002
+        ) {
+          const corrected = parseLocationCoordinates(null, item.district);
+          return { ...item, images: normalizeListingImages(item.images, item.type), lat: corrected.lat, lng: corrected.lng };
+        }
+        return { ...item, images: normalizeListingImages(item.images, item.type) };
+      });
+      saveStoredUserListings(mergedLocals);
+
+      const allKnownIds = new Set<string>();
+      const combinedList: ListingItem[] = [];
+
+      // Ưu tiên bản ghi database chính thức từ Supabase trước
+      for (const item of supabaseListings) {
+        if (!allKnownIds.has(item.id)) {
+          allKnownIds.add(item.id);
+          combinedList.push({ ...item, images: normalizeListingImages(item.images, item.type) });
+        }
+      }
+
+      // Kế tiếp đến các tin local do người dùng lưu trên máy
+      for (const item of mergedLocals) {
+        if (!allKnownIds.has(item.id)) {
+          allKnownIds.add(item.id);
+          combinedList.push({ ...item, images: normalizeListingImages(item.images, item.type) });
+        }
+      }
+
+      // Cuối cùng là các tin mẫu mockListings
+      for (const item of mockListings) {
+        if (!allKnownIds.has(item.id)) {
+          allKnownIds.add(item.id);
+          combinedList.push({ ...item, images: normalizeListingImages(item.images, item.type) });
+        }
+      }
+
+      setListings(combinedList);
+    } catch (e) {
+      console.warn('Cannot fetch remote listings:', e);
     }
   };
 
+  // Tải danh sách tin đã được duyệt khi mở web
   useEffect(() => {
-    saveLocalListings([]);
-    if (!authReady) return;
-    void refreshListings();
-    const reload = () => { void refreshListings(); };
-    window.addEventListener('focus', reload);
-    return () => {
-      generation.current++;
-      window.removeEventListener('focus', reload);
-    };
-  }, [user?.id, user?.role, authReady]);
+    refreshListings();
+  }, []);
 
   const addNewListing = async (newListingData: Partial<ListingItem>): Promise<string> => {
     const created = await createListingRecord(newListingData, user);
-    if (firebaseAuth.currentUser) await refreshListings();
     setListings(getLocalListings());
     addToast('⏳ Tin đăng đã gửi thành công và đang chờ Admin kiểm duyệt!', 'info');
     return created.id;
@@ -394,7 +664,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateListing = async (id: string, updates: Partial<ListingItem>): Promise<ListingItem | null> => {
     const updated = await updateListingRecord(id, updates, user, user?.role === 'admin');
-    if (!updated) throw new Error('Không tìm thấy tin đăng.');
     if (updated) {
       setListings(getLocalListings());
       if (updated.status === 'pending') {
@@ -407,13 +676,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteListing = async (id: string): Promise<void> => {
-    try { await deleteListingRecord(id); } catch { addToast('Chưa xóa được tin.', 'error'); return; }
+    deleteListingRecord(id);
     setListings(getLocalListings());
     addToast('Đã xóa tin đăng thành công', 'info');
   };
 
   const hideListing = async (id: string, forceHidden?: boolean): Promise<void> => {
-    try { if (!await toggleHideListingRecord(id, forceHidden)) throw new Error(); } catch { addToast('Chưa lưu được trạng thái tin.', 'error'); return; }
+    await toggleHideListingRecord(id, forceHidden);
     setListings(getLocalListings());
     addToast('Đã cập nhật trạng thái hiển thị của tin đăng', 'info');
   };
@@ -607,7 +876,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   return (
     <AppContext.Provider
       value={{
-        authReady,
         user,
         setUser,
         upgradeUserPackage,

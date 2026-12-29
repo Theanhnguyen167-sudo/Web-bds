@@ -87,7 +87,7 @@ async function getActiveListings(propertyType: string, districtSlug: string): Pr
   const targetType = category ? category.type : propertyType;
 
   // 1. Lọc từ mockListings
-  const localListings = (process.env.NEXT_PUBLIC_DEMO_LISTINGS === 'true' ? mockListings : []).filter((item) => {
+  const localListings = mockListings.filter((item) => {
     if (item.status && item.status !== 'active') return false;
     const itemPurpose = item.purpose || 'sale';
     if (itemPurpose !== 'sale') return false;

@@ -4,8 +4,6 @@
 
 ---
 
-Trước khi sửa nghiệp vụ HaNoi Realty, hãy đọc [docs/PROJECT_CONTEXT.md](docs/PROJECT_CONTEXT.md).
-
 ## 🎯 1. VAI TRÒ CỦA AI CODING AGENT (SUB-AGENT PERSONAS)
 
 Khi nhận task, AI Agent cần tự xác định context và áp dụng đúng role:

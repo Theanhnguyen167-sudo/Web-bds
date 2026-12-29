@@ -1,6 +1,5 @@
 'use client';
 
-import { accountFetch } from '@/lib/firebase/request';
 import React, { useState, useEffect } from 'react';
 import { UserCheck, Search, Loader2, CheckCircle2, ShieldAlert, AlertCircle } from 'lucide-react';
 import { CodeBadge } from '@/components/common/CodeBadge';
@@ -35,7 +34,7 @@ export function ReferralAgentConnect({
   useEffect(() => {
     if (initialAgentCode) {
       setConfirmedCode(initialAgentCode);
-      accountFetch(`/api/referral?code=${encodeURIComponent(initialAgentCode)}`)
+      fetch(`/api/referral?code=${encodeURIComponent(initialAgentCode)}`)
         .then((res) => res.json())
         .then((data) => {
           if (data.success && data.data) {
@@ -60,7 +59,7 @@ export function ReferralAgentConnect({
 
     setLoading(true);
     try {
-      const res = await accountFetch(`/api/referral?code=${encodeURIComponent(clean)}`);
+      const res = await fetch(`/api/referral?code=${encodeURIComponent(clean)}`);
       const data = await res.json();
 
       if (!res.ok || !data.success) {
@@ -83,7 +82,7 @@ export function ReferralAgentConnect({
     setConfirming(true);
 
     try {
-      const res = await accountFetch('/api/referral', {
+      const res = await fetch('/api/referral', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

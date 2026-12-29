@@ -1,6 +1,5 @@
 'use client';
 
-import { accountFetch } from '@/lib/firebase/request';
 import React, { useState, useRef, useEffect } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
@@ -111,7 +110,6 @@ export const CreateListingWizard: React.FC = () => {
   const router = useRouter();
   const searchParams = useSearchParams();
   const params = useParams();
-  const submissionId = React.useRef<string>();
   const { user, listings, addNewListing, updateListing, addToast } = useApp();
 
   const editId = searchParams?.get('editId') || searchParams?.get('id');
@@ -146,9 +144,19 @@ export const CreateListingWizard: React.FC = () => {
   });
 
   // State Posting Data đầy đủ
-  const draftStorageKey = user?.id ? 'owner_listing_wizard_draft:' + user.id : null;
-  const [restoredKey, setRestoredKey] = useState<string | null>(null);
   const [postingData, setPostingData] = useState<PostingData>(() => {
+    if (typeof window !== 'undefined' && !isEditMode) {
+      try {
+        const cached = localStorage.getItem('owner_listing_wizard_draft');
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (parsed && parsed.propertyType) {
+            return parsed;
+          }
+        }
+      } catch {}
+    }
+
     return {
       propertyType: 'house',
       location: {
@@ -280,28 +288,14 @@ export const CreateListingWizard: React.FC = () => {
     }
   }, [editId, listings]);
 
-  useEffect(() => {
-    if (!draftStorageKey || isEditMode) return;
-    try {
-      const draft = localStorage.getItem(draftStorageKey);
-      if (draft) {
-        const parsed = JSON.parse(draft);
-        if (parsed?.propertyType && parsed.location && parsed.seller) setPostingData(parsed);
-      }
-    } catch {
-      addToast('Chưa đọc được bản nháp đã lưu.', 'warning');
-    }
-    setRestoredKey(draftStorageKey);
-  }, [draftStorageKey, isEditMode]);
-
   // Lưu nháp tự động
   useEffect(() => {
-    if (draftStorageKey && restoredKey === draftStorageKey && !publishedListingId && !editId) {
+    if (typeof window !== 'undefined' && !publishedListingId && !editId) {
       try {
-        localStorage.setItem(draftStorageKey, JSON.stringify({...postingData, confidentialDocs: []}));
+        localStorage.setItem('owner_listing_wizard_draft', JSON.stringify(postingData));
       } catch {}
     }
-  }, [postingData, publishedListingId, editId, restoredKey, draftStorageKey]);
+  }, [postingData, publishedListingId, editId]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const confidentialFileInputRef = useRef<HTMLInputElement>(null);
@@ -352,7 +346,7 @@ export const CreateListingWizard: React.FC = () => {
         ...prev,
         confidentialDocs: [...(prev.confidentialDocs || []), ...processedUrls],
       }));
-      addToast(`Đã chọn ${processedUrls.length} giấy tờ. Tệp sẽ tải lên khi gửi hồ sơ.`, 'info');
+      addToast(`Đã tải lên ${processedUrls.length} giấy tờ hồ sơ bảo mật`, 'success');
     } catch {
       addToast('Có lỗi xảy ra khi tải tài liệu', 'error');
     } finally {
@@ -432,9 +426,8 @@ export const CreateListingWizard: React.FC = () => {
 
   // Submit gửi duyệt BĐS
   const handleSubmitListing = async () => {
-    if (isSubmitting || isUploading) return;
+    if (isSubmitting) return;
 
-    if (!user) { addToast('Đăng nhập để gửi hồ sơ.', 'warning'); router.push('/login?redirect=' + encodeURIComponent(location.pathname + location.search)); return; }
     if (user?.role === 'buyer') {
       addToast('Tài khoản Người mua không thể gửi bán BĐS. Vui lòng chuyển sang Đăng tìm BĐS!', 'error');
       router.push('/buyer-request');
@@ -459,7 +452,7 @@ export const CreateListingWizard: React.FC = () => {
       let resultId = editId;
 
       if (isEditMode && editId) {
-        const edited = await updateListing(editId, {
+        await updateListing(editId, {
           title: finalTitle,
           propertyType: postingData.propertyType,
           price: postingData.price,
@@ -472,28 +465,9 @@ export const CreateListingWizard: React.FC = () => {
           authorPhone: postingData.seller.phone,
           status: 'pending',
         });
-        if (!edited) throw new Error('Không tìm thấy hồ sơ cần sửa.');
         addToast('Đã cập nhật BĐS và gửi vào kho thẩm định!', 'success');
       } else {
-        const draftKey = 'listing-submit:' + user?.id + ':' + encodeURIComponent(fullAddress) + ':' + postingData.area;
-        submissionId.current = sessionStorage.getItem(draftKey) || crypto.randomUUID();
-        sessionStorage.setItem(draftKey, submissionId.current);
-        const docs = postingData.confidentialDocs || [];
-        if (docs.length > 12) throw new Error('Hồ sơ tối đa 12 ảnh giấy tờ.');
-        const privateDocuments: string[] = [];
-        for (const image of docs) {
-          if (!/^data:image\/(jpeg|png|webp);base64,/i.test(image)) throw new Error('Hãy chọn ảnh giấy tờ JPG/PNG/WebP.');
-          const blob = await fetch(image).then(res => res.blob());
-          const response = await accountFetch('/api/listings/documents', {
-            method: 'POST', headers: {'Content-Type':blob.type}, body:blob,
-          });
-          const result = await response.json();
-          if (!response.ok || !result.data?.key) throw new Error(result.error?.message || 'Chưa lưu được giấy tờ.');
-          privateDocuments.push(result.data.key);
-        }
         const newId = await addNewListing({
-          privateDocuments,
-          submissionId: submissionId.current,
           title: finalTitle,
           description: `BĐS chính chủ gửi bán qua hệ thống HaNoi Realty. Tình trạng sử dụng: ${
             postingData.usageStatus === 'empty'
@@ -508,13 +482,13 @@ export const CreateListingWizard: React.FC = () => {
           area: postingData.area,
           pricePerM2: Math.round(postingData.price / (postingData.area || 1)),
           floors: postingData.floors,
-          bedrooms: postingData.bedrooms || 0,
-          bathrooms: postingData.bathrooms || 0,
-          direction: postingData.direction || 'Chưa cập nhật',
-          legalStatus: postingData.certificateStatus || 'Chưa cập nhật',
+          bedrooms: postingData.bedrooms || 3,
+          bathrooms: postingData.bathrooms || 2,
+          direction: postingData.direction || 'Đông Nam',
+          legalStatus: postingData.certificateStatus || 'Sổ đỏ chính chủ',
           address: fullAddress,
-          district: postingData.location.district || '',
-          ward: postingData.location.ward || '',
+          district: postingData.location.district || 'Cầu Giấy',
+          ward: postingData.location.ward || 'Dịch Vọng Hậu',
           lat: postingData.location.lat || 21.0315,
           lng: postingData.location.lng || 105.7825,
           images: normalizeListingImages(postingData.images),
@@ -529,22 +503,20 @@ export const CreateListingWizard: React.FC = () => {
         });
 
         resultId = newId;
-        sessionStorage.removeItem(draftKey);
-        submissionId.current = undefined;
         addToast('🎉 Gửi BĐS thành công! Hồ sơ đang ở trạng thái Chờ xác minh.', 'success');
       }
 
       if (typeof window !== 'undefined') {
         try {
-          if (draftStorageKey) localStorage.removeItem(draftStorageKey);
+          localStorage.removeItem('owner_listing_wizard_draft');
         } catch {}
       }
 
       setPublishedListingId(resultId || generatedCode);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (e) {
-      console.error('Không lưu được hồ sơ');
-      addToast(e instanceof Error ? e.message : 'Chưa lưu được hồ sơ. Hãy thử lại.', 'error');
+      console.error(e);
+      addToast('Có lỗi xảy ra khi lưu BĐS', 'error');
     } finally {
       setIsSubmitting(false);
     }

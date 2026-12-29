@@ -1,61 +1,101 @@
-import { z } from 'zod';
-import { requireAccount } from '@/lib/firebase/server';
-import { apiError, apiSuccess } from '@/lib/api-utils';
-import { listingFields, listingInput } from '@/lib/services/listing-input';
-import { getListingBySlugOrIdServer, mapSupabaseListingToItem } from '@/lib/services/listing-lookup';
+import { NextResponse } from 'next/server';
+import { createClient } from '@supabase/supabase-js';
+import { getListingBySlugOrIdServer } from '@/lib/services/listing-lookup';
 
-type Context = { params: { id: string } };
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://xdqfxsszpglbgvpcqfss.supabase.co';
+const supabaseKey =
+  process.env.SUPABASE_SERVICE_ROLE_KEY && process.env.SUPABASE_SERVICE_ROLE_KEY !== 'your-supabase-service-role-key'
+    ? process.env.SUPABASE_SERVICE_ROLE_KEY
+    : process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'sb_publishable_hOfzwTGd3VBWbXF1ur0JLw_9lLyM9ju';
 
-export async function GET(req: Request, {params}: Context) {
+const supabase = createClient(supabaseUrl, supabaseKey, {
+  auth: { persistSession: false },
+});
+
+export async function GET(
+  req: Request,
+  { params }: { params: { id: string } }
+) {
   try {
-    if (req.headers.has('authorization') && z.string().uuid().safeParse(params.id).success) {
-      const session = await requireAccount(req);
-      if (session.response) return session.response;
-      const query = session.db.from('listings').select('*').eq('id', params.id);
-      if (session.account.role !== 'admin') query.eq('user_id',session.account.id);
-      const { data,error } = await query.maybeSingle();
-      if (error) throw error;
-      if (data) return apiSuccess(mapSupabaseListingToItem(data));
+    const id = params?.id;
+    if (!id) {
+      return NextResponse.json({ success: false, error: 'Thiếu mã bài đăng' }, { status: 400 });
     }
-    const listing = await getListingBySlugOrIdServer(params.id);
-    if (listing?.status === 'active') return apiSuccess(listing);
-    return apiError('Tin không còn hiển thị.', 'NOT_FOUND', 404);
-  } catch {
-    return apiError('Không tải được tin.', 'UNAVAILABLE', 503);
+
+    // Tra cứu thống nhất qua database Supabase & mockListings (hỗ trợ cả UUID, ID số và Slug)
+    const listing = await getListingBySlugOrIdServer(id);
+    if (listing) {
+      return NextResponse.json({ success: true, data: listing });
+    }
+
+    return NextResponse.json(
+      { success: false, error: 'Không tìm thấy bài đăng' },
+      { status: 404 }
+    );
+  } catch (error: any) {
+    console.error('Lỗi khi lấy chi tiết bài đăng API:', error);
+    return NextResponse.json(
+      { success: false, error: 'Lỗi máy chủ khi lấy chi tiết bài đăng' },
+      { status: 500 }
+    );
   }
 }
 
-async function modify(req: Request, {params}: Context) {
+export async function PATCH(
+  req: Request,
+  { params }: { params: { id: string } }
+) {
   try {
-    const session = await requireAccount(req);
-    if (session.response) return session.response;
-    const {account, db} = session;
-    if (!z.string().uuid().safeParse(params.id).success) return apiError('Sai mã tin.', 'INVALID', 400);
-    const isAdmin = account.role === 'admin';
-    if (req.method === 'DELETE' && !isAdmin && !['owner','agent','broker','agency'].includes(account.businessRole)) return apiError('Không được xóa tin.', 'FORBIDDEN', 403);
-    const change = listingInput.partial().safeParse(req.method === 'DELETE' ? {} : await req.json().catch(() => null));
-    if (!change.success || (req.method === 'PATCH' && !Object.keys(change.data).length)) {
-      return apiError('Thiếu thông tin cần sửa.', 'INVALID', 422);
+    const id = params?.id;
+    if (!id) {
+      return NextResponse.json({ success: false, error: 'Thiếu mã bài đăng' }, { status: 400 });
     }
-    if (req.method === 'PATCH' && ((change.data.price === undefined) !== (change.data.area === undefined))) {
-      return apiError('Khi sửa giá hoặc diện tích, hãy gửi đủ cả hai giá trị.', 'INVALID', 422);
+    const body = await req.json();
+    const { status, title, price, area, description, images, address, district, ward, legal_status, rejectionReason } = body;
+
+    const payload: Record<string, any> = {};
+    if (status) payload.status = status;
+    if (title) payload.title = title;
+    if (price !== undefined) payload.price = Number(price);
+    if (area !== undefined) payload.area = Number(area);
+    if (description !== undefined) payload.description = description;
+    if (images) payload.images = images;
+    if (address) payload.address = address;
+    if (district) payload.district = district;
+    if (ward !== undefined) payload.ward = ward;
+    if (legal_status) payload.legal_status = legal_status;
+    if (rejectionReason) payload.rejection_reason = rejectionReason;
+
+    const { data, error } = await (supabase.from('listings') as any)
+      .update(payload)
+      .eq('id', id)
+      .select('*, users!user_id(full_name, avatar_url, phone)')
+      .maybeSingle();
+
+    if (error) {
+      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
     }
-    const mutation = req.method === 'DELETE' ? db.from('listings').delete()
-      : db.from('listings').update({
-        ...listingFields(change.data),
-        ...(!isAdmin ? { status: 'pending', rejection_reason: null } : {}),
-        updated_at: new Date().toISOString(),
-      });
-    let query = mutation.eq('id',params.id);
-    if (!isAdmin) query = query.eq('user_id',account.id).in('status',['active','pending','rejected','hidden']);
-    const { data, error } = await query.select('*').maybeSingle();
-    if (error) throw error;
-    if (!data) return apiError('Không tìm thấy tin trong phạm vi của bạn.', 'NOT_FOUND', 404);
-    return apiSuccess(data);
-  } catch {
-    return apiError('Thao tác chưa được lưu.', 'UNAVAILABLE', 503);
+
+    return NextResponse.json({ success: true, data: data || { id, ...payload } });
+  } catch (err: any) {
+    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
   }
 }
 
-export const PATCH = modify;
-export const DELETE = modify;
+export async function DELETE(
+  req: Request,
+  { params }: { params: { id: string } }
+) {
+  try {
+    const id = params?.id;
+    if (!id) {
+      return NextResponse.json({ success: false, error: 'Thiếu mã bài đăng' }, { status: 400 });
+    }
+
+    await (supabase.from('listings') as any).delete().eq('id', id);
+    return NextResponse.json({ success: true, message: 'Đã xóa bài đăng thành công' });
+  } catch (err: any) {
+    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+  }
+}
+

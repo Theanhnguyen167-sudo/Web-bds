@@ -1,6 +1,5 @@
 'use client';
 
-import { accountFetch } from '@/lib/firebase/request';
 import React, { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { AdminHeader } from '@/components/admin/AdminHeader';
@@ -87,7 +86,7 @@ export default function AdminBuyerRequestsPage() {
         headers['x-user-email'] = 'admin@hanoirealty.vn';
       }
 
-      const res = await accountFetch('/api/buyer-requests', {
+      const res = await fetch('/api/buyer-requests', {
         headers,
       });
 
@@ -126,7 +125,7 @@ export default function AdminBuyerRequestsPage() {
         headers['x-user-role'] = 'admin';
       }
 
-      const res = await accountFetch('/api/buyer-requests', {
+      const res = await fetch('/api/buyer-requests', {
         method: 'PATCH',
         headers,
         body: JSON.stringify({ id, status: newStatus }),

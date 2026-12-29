@@ -1,7 +1,5 @@
 
 export interface ListingItem {
-  submissionId?: string;
-  privateDocuments?: string[];
 
   id: string;
   code?: string;

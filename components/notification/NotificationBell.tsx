@@ -1,6 +1,5 @@
 'use client';
 
-import { accountFetch } from '@/lib/firebase/request';
 import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -155,7 +154,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
   const [viewMode, setViewMode] = useState<'list' | 'settings'>('list');
   const [activeFilter, setActiveFilter] = useState<'all' | 'unread' | 'listings' | 'appointments'>('all');
   const [selectedAppointment, setSelectedAppointment] = useState<AppointmentData | null>(null);
-  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>(DEFAULT_NOTIFICATIONS);
   const [preferences, setPreferences] = useState<NotificationPreferences>(DEFAULT_PREFS);
   const [browserPermission, setBrowserPermission] = useState<NotificationPermission>('default');
   const containerRef = useRef<HTMLDivElement>(null);
@@ -164,6 +163,11 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
   useEffect(() => {
     try {
       if (typeof window !== 'undefined') {
+        const savedNotifs = localStorage.getItem(STORAGE_KEY_NOTIFICATIONS);
+        if (savedNotifs) {
+          setNotifications(JSON.parse(savedNotifs));
+        }
+
         const savedPrefs = localStorage.getItem(STORAGE_KEY_PREFS);
         if (savedPrefs) {
           setPreferences(JSON.parse(savedPrefs));
@@ -179,52 +183,72 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
   }, []);
 
   // Lắng nghe thông báo thời gian thực khi Admin phê duyệt hoặc từ chối bài đăng
-  const inboxVersion = useRef(0);
   useEffect(() => {
-    const version = ++inboxVersion.current;
-    setSelectedAppointment(null);
-    setNotifications([]);
-    if (!user?.id) return;
-    let sequence = 0;
-    const refresh = async () => {
-      const current = ++sequence;
-      try {
-        const response = await accountFetch('/api/notifications');
-        const result = await response.json();
-        if (version === inboxVersion.current && current === sequence && result.success) setNotifications(result.data);
-      } catch {
-        // Giữ dữ liệu cùng tài khoản khi mất mạng.
+    const handleNewNotification = (e: Event) => {
+      const customEvent = e as CustomEvent<NotificationItem>;
+      if (customEvent.detail) {
+        setNotifications((prev) => {
+          if (prev.some((n) => n.id === customEvent.detail.id)) return prev;
+          return [customEvent.detail, ...prev];
+        });
+        playChime();
+
+        // Hiển thị thông báo Web Push nếu đã cấp quyền
+        if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+          try {
+            new Notification(customEvent.detail.title, {
+              body: customEvent.detail.content,
+              icon: '/favicon.ico'
+            });
+          } catch {}
+        }
       }
     };
-    void refresh();
-    window.addEventListener('focus',refresh);
-    window.addEventListener('hanoi_notifications_updated',refresh);
-    const timer = window.setInterval(() => { if (!document.hidden) void refresh(); }, 60000);
-    return () => {
-      inboxVersion.current++;
-      window.clearInterval(timer);
-      window.removeEventListener('focus',refresh);
-      window.removeEventListener('hanoi_notifications_updated',refresh);
-    };
-  }, [user?.id, isOpen]);
 
-  const saveNotifications = async (next: NotificationItem[]) => {
-    const byId = new Map(next.map(item => [item.id, item]));
-    const removed = notifications.filter(item => !byId.has(item.id));
-    const changed = notifications.filter(item => byId.has(item.id) && item.isRead !== byId.get(item.id)?.isRead);
-    const ids = (removed.length ? removed : changed).map(item => item.id);
-    if (!ids.length) return;
+    const handleStorageChange = (e: StorageEvent) => {
+      if (e.key === STORAGE_KEY_NOTIFICATIONS && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed)) {
+            setNotifications(parsed);
+          }
+        } catch {}
+      }
+    };
+
+    const handleLocalUpdate = () => {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY_NOTIFICATIONS);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed)) {
+            setNotifications(parsed);
+          }
+        }
+      } catch {}
+    };
+
+    window.addEventListener('hanoi_new_notification', handleNewNotification);
+    window.addEventListener('storage', handleStorageChange);
+    window.addEventListener('hanoi_notifications_updated', handleLocalUpdate);
+
+    return () => {
+      window.removeEventListener('hanoi_new_notification', handleNewNotification);
+      window.removeEventListener('storage', handleStorageChange);
+      window.removeEventListener('hanoi_notifications_updated', handleLocalUpdate);
+    };
+  }, []);
+
+  // Save to LocalStorage
+  const saveNotifications = (newNotifs: NotificationItem[]) => {
+    setNotifications(newNotifs);
     try {
-      const response = await accountFetch('/api/notifications', {
-        method: removed.length ? 'DELETE' : 'PATCH',
-        headers: { 'Content-Type':'application/json' },
-        body: JSON.stringify({ids,read:byId.get(ids[0])?.isRead}),
-      });
-      if (!response.ok) throw new Error();
-      window.dispatchEvent(new Event('hanoi_notifications_updated'));
-      if (removed.length) addToast('Đã xóa thông báo.', 'info');
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(STORAGE_KEY_NOTIFICATIONS, JSON.stringify(newNotifs));
+        window.dispatchEvent(new Event('hanoi_notifications_updated'));
+      }
     } catch {
-      addToast('Chưa lưu được trạng thái thông báo.', 'error');
+      // Ignore
     }
   };
 
@@ -291,7 +315,48 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
 
   // CHỈ lấy các thông báo thuộc về tài khoản hiện tại hoặc thông báo chung toàn hệ thống ('all')
   const currentUserId = user?.id;
-  const userNotifications = notifications.filter(n => n.recipientUserId === currentUserId);
+  const currentUserEmail = user?.email?.toLowerCase();
+
+  // Danh sách ID các bài đăng thuộc sở hữu của người dùng hiện tại
+  const myListingIds = new Set(
+    listings
+      .filter((l) => {
+        if (!user) return false;
+        if (l.ownerId && l.ownerId === user.id) return true;
+        if (l.userId && l.userId === user.id) return true;
+        if (l.createdBy && l.createdBy === user.id) return true;
+        if (currentUserEmail && l.authorEmail && l.authorEmail.toLowerCase() === currentUserEmail) return true;
+        return false;
+      })
+      .map((l) => l.id)
+  );
+
+  const userNotifications = notifications.filter((n) => {
+    // Nếu notification cũ không có recipientUserId, tuyệt đối không hiển thị bừa bãi
+    if (!n.recipientUserId) return false;
+
+    // Thông báo chung toàn hệ thống
+    if (n.recipientUserId === 'all') return true;
+
+    // Nếu chưa đăng nhập, chỉ nhận thông báo hệ thống chung 'all'
+    if (!currentUserId && !currentUserEmail) return false;
+
+    // 1. Trùng ID người dùng
+    if (currentUserId && n.recipientUserId === currentUserId) return true;
+
+    // 2. Trùng Email tác giả
+    if (currentUserEmail && n.recipientUserId.toLowerCase() === currentUserEmail) return true;
+
+    // 3. Trong trường hợp có appointmentData nhưng recipientUserId được lưu dưới dạng email hoặc id
+    if (n.appointmentData?.sellerId && currentUserId && n.appointmentData.sellerId === currentUserId) return true;
+    if (n.appointmentData?.sellerEmail && currentUserEmail && n.appointmentData.sellerEmail.toLowerCase() === currentUserEmail) return true;
+
+    // 4. Khớp với ID tin đăng mà người dùng này sở hữu
+    if (n.listingId && myListingIds.has(n.listingId)) return true;
+
+    return false;
+  });
+
   const unreadCount = userNotifications.filter((n) => !n.isRead).length;
 
   useEffect(() => {
@@ -333,6 +398,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
     e?.stopPropagation();
     const updated = notifications.filter((n) => n.id !== id);
     saveNotifications(updated);
+    addToast('Đã xoá thông báo', 'info');
   };
 
   // Clear all notifications: CHỈ xoá các thông báo của chính user hiện tại, không xoá của tài khoản khác
@@ -340,6 +406,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
     const userNotifIds = new Set(userNotifications.map((n) => n.id));
     const updated = notifications.filter((n) => !userNotifIds.has(n.id));
     saveNotifications(updated);
+    addToast('Đã xoá danh sách thông báo của bạn', 'info');
   };
 
   // Update status for an appointment from notification card

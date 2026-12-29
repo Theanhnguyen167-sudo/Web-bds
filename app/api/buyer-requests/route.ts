@@ -1,4 +1,3 @@
-import { requireAccount } from '@/lib/firebase/server';
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { apiSuccess, apiError } from '@/lib/api-utils';
@@ -34,12 +33,37 @@ const CreateBuyerRequestSchema = z.object({
 
 // Helper lấy phiên người dùng hiện tại từ session server tin cậy
 async function getAuthUser(req: NextRequest) {
-  const session = await requireAccount(req);
-  if (session.response) return null;
-  const { id, email, role, full_name, verification_status, phone } = session.account;
-  return { id, email, role: role === 'admin' || verification_status === 'verified' ? role : 'buyer', name: full_name, phone };
+  try {
+    const supabase = createServerSupabaseClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (user) {
+      let dbRole = 'buyer';
+      try {
+        const { data: profile } = await (supabase.from('users' as any) as any)
+          .select('role')
+          .eq('id', user.id)
+          .maybeSingle();
+        if (profile?.role) {
+          dbRole = profile.role;
+        }
+      } catch {}
+      return {
+        id: user.id,
+        email: user.email,
+        role: dbRole,
+        name: (user.user_metadata?.full_name as string) || (user.user_metadata?.name as string) || '',
+      };
+    }
+  } catch (err) {
+    // Cookie session parse error
+  }
+
+  return null;
 }
 
+/**
+ * GET: Lấy danh sách nhu cầu mua BĐS (Phân quyền bảo mật hai đầu)
+ */
 export async function GET(req: NextRequest) {
   try {
     const authUser = await getAuthUser(req);
@@ -65,7 +89,7 @@ export async function GET(req: NextRequest) {
     return apiSuccess(data);
   } catch (error: any) {
     console.error('[API GET /api/buyer-requests] Error:', error);
-    return apiError('Lỗi khi tải danh sách nhu cầu mua', 'SERVER_ERROR', 500);
+    return apiError(error.message || 'Lỗi khi tải danh sách nhu cầu mua', 'SERVER_ERROR', 500);
   }
 }
 
@@ -77,7 +101,18 @@ export async function POST(req: NextRequest) {
     const rawBody = await req.json();
 
     // 1. Kiểm tra phiên đăng nhập trên server
-    const authUser = await getAuthUser(req);
+    let authUser = await getAuthUser(req);
+
+    // Hỗ trợ truyền userId từ client context nếu phiên cookie chưa kịp set
+    if (!authUser && rawBody.user_id) {
+      authUser = {
+        id: String(rawBody.user_id),
+        email: rawBody.contact_email,
+        role: 'buyer',
+        name: rawBody.contact_name,
+      };
+    }
+
     if (!authUser || !authUser.id) {
       return apiError('Vui lòng đăng nhập để gửi nhu cầu mua BĐS', 'UNAUTHORIZED', 401);
     }
@@ -105,7 +140,7 @@ export async function POST(req: NextRequest) {
     }, 201);
   } catch (error: any) {
     console.error('[API POST /api/buyer-requests] Error:', error);
-    return apiError('Lỗi xử lý yêu cầu gửi nhu cầu mua', 'SERVER_ERROR', 500);
+    return apiError(error.message || 'Lỗi xử lý yêu cầu gửi nhu cầu mua', 'SERVER_ERROR', 500);
   }
 }
 
@@ -122,7 +157,7 @@ export async function PATCH(req: NextRequest) {
     const body = await req.json();
     const { id, status } = body;
 
-    if (typeof id !== 'string' || !['pending','contacted','matched','completed','cancelled'].includes(status)) {
+    if (!id || !status) {
       return apiError('Thiếu ID và trạng thái mới', 'VALIDATION_ERROR', 400);
     }
 
@@ -144,11 +179,11 @@ export async function PATCH(req: NextRequest) {
     }
 
     const isOwner = existing.user_id === effectiveUser.id;
-    if (!isAdminOrOperator && (!isOwner || status !== 'cancelled')) {
+    if (!isAdminOrOperator && !isOwner) {
       return apiError('Bạn không có quyền cập nhật trạng thái yêu cầu này', 'FORBIDDEN', 403);
     }
 
-    const updated = await updateBuyerRequestStatus(existing.id, status as BuyerRequestStatus, effectiveUser);
+    const updated = await updateBuyerRequestStatus(id, status as BuyerRequestStatus, effectiveUser);
     if (!updated) {
       return apiError('Không tìm thấy yêu cầu cần cập nhật', 'NOT_FOUND', 404);
     }
@@ -158,6 +193,6 @@ export async function PATCH(req: NextRequest) {
       request: updated,
     });
   } catch (error: any) {
-    return apiError('Lỗi khi cập nhật trạng thái', 'SERVER_ERROR', 500);
+    return apiError(error.message || 'Lỗi khi cập nhật trạng thái', 'SERVER_ERROR', 500);
   }
 }

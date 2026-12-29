@@ -1,6 +1,5 @@
 'use client';
 
-import { accountFetch } from '@/lib/firebase/request';
 import React, { useState, useEffect } from 'react';
 import {
   Users,
@@ -51,7 +50,7 @@ export function MyClientsTab({ user, appointments = [] }: MyClientsTabProps) {
   const fetchClients = async () => {
     setLoading(true);
     try {
-      const res = await accountFetch(`/api/referral?action=clients&agent_code=${encodeURIComponent(agentCode)}`);
+      const res = await fetch(`/api/referral?action=clients&agent_code=${encodeURIComponent(agentCode)}`);
       const json = await res.json();
       if (json.success && Array.isArray(json.data)) {
         setClients(json.data);

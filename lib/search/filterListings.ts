@@ -133,7 +133,7 @@ export function filterListings(
   return listings.filter((listing) => {
     // 0. LOẠI BỎ TIN ĐÃ HẾT HẠN HOẶC BỊ ẨN / TỪ CHỐI / NHÁP
     // VD: Tài khoản dùng gói Free đăng 1 tin được 7 ngày, sau 7 ngày tự động hết hạn và không hiển thị trên tìm kiếm
-    if (listing.status === 'pending' || listing.status === 'expired' || listing.status === 'hidden' || listing.status === 'rejected' || listing.status === 'draft') {
+    if (listing.status === 'expired' || listing.status === 'hidden' || listing.status === 'rejected' || listing.status === 'draft') {
       return false;
     }
     if (listing.expiresAt) {

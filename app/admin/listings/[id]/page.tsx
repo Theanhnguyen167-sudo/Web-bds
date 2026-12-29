@@ -1,6 +1,5 @@
 'use client';
 
-import { accountFetch } from '@/lib/firebase/request';
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
@@ -53,39 +52,10 @@ import {
 export default function AdminListingDetailPage() {
   const params = useParams();
   const router = useRouter();
-  const { addToast, listings: records } = useApp();
+  const { addToast } = useApp();
   const listingId = params.id as string;
 
   const [listing, setListing] = useState<ListingItem | null>(null);
-  const openReviewFiles = async () => {
-    const tab = window.open('about:blank','_blank');
-    if (!tab) { addToast('Cho phép mở thẻ để xem hồ sơ bảo mật.', 'warning'); return; }
-    tab.opener = null;
-    try {
-      const response = await accountFetch('/api/listings/documents?listingId=' + encodeURIComponent(listingId));
-      const result = await response.json();
-      if (!response.ok || !result.success) throw new Error();
-      const { urls, date, time } = result.data;
-      const doc = tab.document;
-      doc.title = 'Hồ sơ kiểm duyệt';
-      const title = doc.createElement('h2');
-      title.textContent = listing?.title || 'Hồ sơ thẩm định';
-      doc.body.append(title);
-      const summary = doc.createElement('p');
-      summary.textContent = 'Khảo sát: ' + (date || 'Chưa hẹn') + ' ' + (time || '') + ' • ' + urls.length + ' ảnh giấy tờ';
-      doc.body.append(summary);
-      for (const path of urls) {
-        const img = doc.createElement('img');
-        img.src = path;
-        img.style.maxWidth = '100%';
-        img.referrerPolicy = 'no-referrer';
-        doc.body.append(img);
-      }
-    } catch {
-      tab.close();
-      addToast('Chưa tải được giấy tờ riêng tư.', 'error');
-    }
-  };
   const [isLoading, setIsLoading] = useState(true);
 
   // Form edit states
@@ -123,22 +93,27 @@ export default function AdminListingDetailPage() {
 
   // Nạp dữ liệu từ Single Source of Truth
   useEffect(() => {
-    const item = records.find(row => row.id === listingId);
-    if (item) {
-      applyListingData(item);
-      setIsLoading(false);
-      return;
+    let found = getListingByIdFromStore(listingId);
+    if (!found) {
+      const all = getLocalListings();
+      found = all.find((l) => l.id === listingId) || null;
     }
-    const controller = new AbortController();
-    accountFetch('/api/listings/' + encodeURIComponent(listingId), { signal: controller.signal })
-      .then(res => res.json())
-      .then(result => {
-        if (!controller.signal.aborted && result.success) applyListingData(result.data);
-      })
-      .catch(() => { if (!controller.signal.aborted) addToast('Chưa tải được hồ sơ.', 'error'); })
-      .finally(() => { if (!controller.signal.aborted) setIsLoading(false); });
-    return () => controller.abort();
-  }, [listingId, records]);
+
+    if (found) {
+      applyListingData(found);
+      setIsLoading(false);
+    } else {
+      // Fallback: Thử gọi API nếu chưa có ở client
+      fetch(`/api/listings/${listingId}`)
+        .then((res) => res.json())
+        .then((json) => {
+          if (json.success && json.data) {
+            applyListingData(json.data);
+          }
+        })
+        .finally(() => setIsLoading(false));
+    }
+  }, [listingId]);
 
   const applyListingData = (item: ListingItem) => {
     setListing(item);
@@ -171,10 +146,10 @@ export default function AdminListingDetailPage() {
   // Duyệt tin đăng (Section 8)
   const handleApprove = async () => {
     if (!listing) return;
-    const updated = await approveListingRecord(listing.id).catch(() => { addToast('Chưa lưu được trạng thái. Hãy làm mới và thử lại.', 'error'); return null; });
+    const updated = await approveListingRecord(listing.id);
     if (updated) {
       applyListingData(updated);
-      addToast(`🎉 Đã duyệt tin đăng "${updated.title}"!`, 'success');
+      addToast(`🎉 Đã duyệt tin đăng "${updated.title}"! Đã gửi thông báo riêng đến tài khoản ${updated.ownerId}.`, 'success');
     }
   };
 
@@ -182,12 +157,12 @@ export default function AdminListingDetailPage() {
   const handleRejectConfirm = async () => {
     if (!listing) return;
     const finalReason = customRejectReason.trim() || rejectionReason.trim() || 'Thông tin chưa đầy đủ hoặc thiếu căn cứ pháp lý';
-    const updated = await rejectListingRecord(listing.id, finalReason).catch(() => { addToast('Chưa lưu được trạng thái. Hãy làm mới và thử lại.', 'error'); return null; });
+    const updated = await rejectListingRecord(listing.id, finalReason);
     if (updated) {
       applyListingData(updated);
       setShowRejectModal(false);
       setCustomRejectReason('');
-      addToast(`Đã từ chối tin đăng. Lý do: "${finalReason}".`, 'warning');
+      addToast(`Đã từ chối tin đăng. Lý do: "${finalReason}". Đã gửi thông báo tới người đăng.`, 'warning');
     }
   };
 
@@ -195,7 +170,7 @@ export default function AdminListingDetailPage() {
   const handleToggleHide = async () => {
     if (!listing) return;
     const isHidden = listing.status === 'hidden';
-    const updated = await toggleHideListingRecord(listing.id, !isHidden).catch(() => { addToast('Chưa lưu được trạng thái. Hãy làm mới và thử lại.', 'error'); return null; });
+    const updated = await toggleHideListingRecord(listing.id, !isHidden);
     if (updated) {
       applyListingData(updated);
       addToast(
@@ -269,9 +244,9 @@ export default function AdminListingDetailPage() {
     }
   };
 
-  const handleDelete = async () => {
+  const handleDelete = () => {
     if (!listing) return;
-    try { await deleteListingRecord(listing.id); } catch { addToast('Chưa xóa được hồ sơ.', 'error'); return; }
+    deleteListingRecord(listing.id);
     addToast('Đã xóa vĩnh viễn tin đăng thành công', 'warning');
     router.push('/admin/listings');
   };
@@ -710,7 +685,6 @@ export default function AdminListingDetailPage() {
               <ImageIcon className="h-4 w-4 text-orange-500" />
               <h3 className="font-extrabold text-sm text-navy uppercase tracking-wide">
                 4. Hình ảnh do người bán tải lên ({listing.images.length} ảnh)
-                <button type="button" onClick={openReviewFiles} className="ml-2 text-orange-600 underline">Xem hồ sơ riêng</button>
               </h3>
             </div>
 

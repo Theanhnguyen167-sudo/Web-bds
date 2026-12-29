@@ -1,60 +1,173 @@
-import { z } from 'zod';
-import { apiError, apiSuccess, checkRateLimit } from '@/lib/api-utils';
-import { serverDatabase, verifiedIdentity } from '@/lib/firebase/server';
+import { NextResponse } from 'next/server';
+import { createClient } from '@supabase/supabase-js';
 
-const profileInput = z.object({
-  role: z.enum(['buyer', 'owner', 'agent']).default('buyer'),
-  phone: z.string().trim().max(24).optional(),
-  full_name: z.string().trim().max(120).optional(),
-}).strict();
+// Khởi tạo Supabase client phía Server với quyền bypass RLS khi cần
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://xdqfxsszpglbgvpcqfss.supabase.co';
+const supabaseKey =
+  process.env.SUPABASE_SERVICE_ROLE_KEY && process.env.SUPABASE_SERVICE_ROLE_KEY !== 'your-supabase-service-role-key'
+    ? process.env.SUPABASE_SERVICE_ROLE_KEY
+    : process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'sb_publishable_hOfzwTGd3VBWbXF1ur0JLw_9lLyM9ju';
 
-async function profile(req: Request, create: boolean) {
+const supabase = createClient(supabaseUrl, supabaseKey, {
+  auth: { persistSession: false },
+});
+
+export async function POST(req: Request) {
   try {
-    const identity = await verifiedIdentity(req);
-    if (!identity || (!identity.email && !identity.phone_number)) return apiError('Vui lòng đăng nhập bằng Firebase.', 'UNAUTHORIZED', 401);
-    if (!checkRateLimit('profile:' + identity.uid, 30, 60000).allowed) {
-      return apiError('Vui lòng thử lại sau.', 'RATE_LIMIT', 429);
+    const body = await req.json();
+    const { id, email, full_name, avatar_url, phone, role } = body;
+
+    if (!email) {
+      return NextResponse.json({ success: false, error: 'Email is required' }, { status: 400 });
     }
-    const input = profileInput.safeParse(create ? await req.json().catch(() => null) : {});
-    if (!input.success) return apiError('Thông tin tài khoản không hợp lệ.', 'INVALID_PROFILE', 422);
-    const db = serverDatabase();
-    const lookup = () => db.from('users').select('*').eq('firebase_uid', identity.uid).maybeSingle();
-    const found = await lookup();
-    if (found.error) throw found.error;
-    let row = found.data;
-    if (!row && create) {
-      if (identity.email && identity.email_verified !== true && identity.firebase.sign_in_provider !== 'password') return apiError('Hãy xác minh địa chỉ email.', 'VERIFY_EMAIL', 403);
-      const { full_name, phone, role } = input.data;
-      const result = await db.from('users').insert({
-        firebase_uid: identity.uid,
-        email: identity.email?.toLowerCase() ?? encodeURIComponent(identity.uid) + '@phone.invalid',
-        full_name: full_name || identity.name || identity.email?.split('@')[0] || 'Thành viên',
-        phone: phone || identity.phone_number || null,
-        avatar_url: identity.picture || null,
-        role: 'user',
-        notification_preferences: { business_role: role },
-      }).select('*').single();
-      if (result.error?.code === '23505') {
-        row = (await lookup()).data;
-        if (!row) return apiError('Email đã có hồ sơ. Cần xác minh để liên kết tài khoản cũ.', 'LINK_REQUIRED', 409);
-      } else if (result.error) throw result.error;
-      else row = result.data;
+
+    // Nếu id từ Firebase không phải định dạng UUID (v4), tạo UUID v4 ngẫu nhiên hoặc kiểm tra xem user theo email đã có chưa
+    let validUserId = id;
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id || '');
+
+    // Kiểm tra xem đã có bản ghi theo email này trong bảng users chưa
+    const { data: existingUser } = await supabase
+      .from('users')
+      .select('id, role, membership_tier, notification_preferences, agent_code, owner_code, referred_by_agent_code')
+      .eq('email', email)
+      .maybeSingle();
+
+    if (existingUser) {
+      validUserId = existingUser.id;
+    } else if (!isUuid) {
+      // Dùng hàm tạo UUID chuẩn hoặc crypto.randomUUID()
+      validUserId = crypto.randomUUID();
     }
-    if (!row) return apiError('Chưa có hồ sơ.', 'NOT_FOUND', 404);
-    if (row.is_blocked || row.notification_preferences?.blocked === true) return apiError('Tài khoản bị khóa.', 'BLOCKED', 403);
-    const role = row.role === 'user' ? row.notification_preferences?.business_role : row.role;
-    const businessRole = row.role === 'admin' ? 'admin'
-      : ['owner','buyer','agent','broker','agency','tpkd'].includes(role) ? role : 'buyer';
-    return apiSuccess({
-      id: row.id, email: row.email?.endsWith('@phone.invalid') ? '' : row.email, full_name: row.full_name, avatar_url: row.avatar_url,
-      phone: row.phone, businessRole, role: row.role, verification_status: row.verification_status,
-      agent_code: row.agent_code, owner_code: row.owner_code, referred_by_agent_code: row.referred_by_agent_code,
-      package: row.package, package_expires_at: row.package_expires_at,
+
+    const validRoles = ['buyer', 'owner', 'agent', 'admin', 'user'];
+    const existingBusinessRole = (existingUser?.notification_preferences as any)?.business_role;
+    // Ưu tiên role được truyền lên (khi đăng ký mới hoặc chuyển vai trò), sau đó đến role đã lưu trong DB
+    const assignedRole = (validRoles.includes(role) ? role : null) || existingBusinessRole || existingUser?.role || 'buyer';
+
+    // Ánh xạ an toàn về PostgreSQL enum 'user_role' hiện hành ('user' | 'agent' | 'admin')
+    let dbRole = 'user';
+    if (assignedRole === 'admin') {
+      dbRole = 'admin';
+    } else if (assignedRole === 'agent') {
+      dbRole = 'agent';
+    } else {
+      dbRole = 'user';
+    }
+
+    const currentPreferences = (existingUser?.notification_preferences as any) || {};
+    const updatedPreferences = {
+      ...currentPreferences,
+      business_role: assignedRole,
+    };
+
+    // Quản lý mã định danh: Mỗi tài khoản CHỈ có 1 mã duy nhất theo đúng vai trò đăng ký
+    let existingAgentCode: string | null = existingUser?.agent_code || currentPreferences?.agent_code || null;
+    let existingOwnerCode: string | null = existingUser?.owner_code || currentPreferences?.owner_code || null;
+
+    if (assignedRole === 'agent') {
+      if (!existingAgentCode) {
+        existingAgentCode = 'MG-00102';
+      }
+      existingOwnerCode = null; // CTV không mang mã chủ nhà
+    } else if (assignedRole === 'owner') {
+      if (!existingOwnerCode) {
+        existingOwnerCode = 'CN-00086';
+      }
+      existingAgentCode = null; // Chủ nhà không mang mã CTV
+    } else {
+      // Người mua / Khách hàng / Admin: không cấp mã riêng
+      existingAgentCode = null;
+      existingOwnerCode = null;
+    }
+
+    updatedPreferences.agent_code = existingAgentCode;
+    updatedPreferences.owner_code = existingOwnerCode;
+
+    const payload: any = {
+      id: validUserId,
+      email,
+      full_name: full_name || email.split('@')[0],
+      avatar_url: avatar_url || null,
+      phone: phone || null,
+      role: dbRole,
+      notification_preferences: updatedPreferences,
+    };
+
+    if (existingAgentCode) payload.agent_code = existingAgentCode;
+    if (existingOwnerCode) payload.owner_code = existingOwnerCode;
+
+    const { data, error } = await supabase
+      .from('users')
+      .upsert(payload, { onConflict: 'email' })
+      .select()
+      .single();
+
+    if (error) {
+      console.error('Lỗi khi upsert Supabase users:', error);
+      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    }
+
+    return NextResponse.json({
+      success: true,
+      data: {
+        ...data,
+        businessRole: assignedRole,
+        agentCode: existingAgentCode || data?.agent_code,
+        ownerCode: existingOwnerCode || data?.owner_code,
+        referredByAgentCode: data?.referred_by_agent_code,
+      },
     });
-  } catch {
-    return apiError('Không kết nối được hồ sơ Supabase. Vui lòng thử lại.', 'PROFILE_UNAVAILABLE', 503);
+  } catch (err: any) {
+    console.error('API sync-user exception:', err);
+    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
   }
 }
 
-export const POST = (req: Request) => profile(req, true);
-export const GET = (req: Request) => profile(req, false);
+// GET: Tra cứu tài khoản và vai trò đã đăng ký trong Supabase
+export async function GET(req: Request) {
+  try {
+    const { searchParams } = new URL(req.url);
+    const email = searchParams.get('email');
+    const id = searchParams.get('id');
+
+    if (!email && !id) {
+      return NextResponse.json({ success: false, error: 'Email or ID is required' }, { status: 400 });
+    }
+
+    let query = supabase.from('users').select('*');
+    if (id) {
+      query = query.eq('id', id);
+    } else if (email) {
+      query = query.eq('email', email);
+    }
+
+    const { data, error } = await query.maybeSingle();
+
+    if (error || !data) {
+      return NextResponse.json({ success: false, error: 'User not found in Supabase' }, { status: 404 });
+    }
+
+    const prefs = (data.notification_preferences as any) || {};
+    const businessRole = prefs.business_role || data.role || 'buyer';
+    const isAgent = businessRole === 'agent' || data.role === 'agent';
+    const isOwner = businessRole === 'owner';
+
+    // Mỗi tài khoản CHỈ có duy nhất 1 mã đúng vai trò đăng ký
+    const agentCode = isAgent ? (data.agent_code || prefs.agent_code || 'MG-00102') : null;
+    const ownerCode = isOwner ? (data.owner_code || prefs.owner_code || 'CN-00086') : null;
+    const referredByAgentCode = data.referred_by_agent_code || prefs.referred_by_agent_code || null;
+
+    return NextResponse.json({
+      success: true,
+      data: {
+        ...data,
+        businessRole,
+        agentCode,
+        ownerCode,
+        referredByAgentCode,
+      },
+    });
+  } catch (err: any) {
+    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+  }
+}

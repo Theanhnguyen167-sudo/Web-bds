@@ -12,12 +12,11 @@ export default function AdminLayout({
 }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { user, authReady } = useApp();
+  const { user } = useApp();
   const [isAuthorized, setIsAuthorized] = useState(false);
 
   useEffect(() => {
     // Siết chặt kiểm tra quyền Quản trị viên từ phiên xác thực
-    if (!authReady) return;
     if (!user) {
       setIsAuthorized(false);
       router.push(`/login?redirect=${encodeURIComponent(pathname || '/admin')}`);
@@ -31,9 +30,9 @@ export default function AdminLayout({
     }
 
     setIsAuthorized(true);
-  }, [authReady, user, pathname, router]);
+  }, [user, pathname, router]);
 
-  if (!authReady || !isAuthorized || user?.role !== 'admin') {
+  if (!isAuthorized) {
     return (
       <div className="flex h-screen w-full items-center justify-center bg-slate-900 text-white">
         <div className="flex flex-col items-center gap-3">
