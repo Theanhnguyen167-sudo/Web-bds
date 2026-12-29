@@ -159,6 +159,10 @@ function DashboardContent() {
     toggleFeaturedListing,
     upgradeUserPackage,
   } = useApp();
+  useEffect(() => {
+    const code = searchParams.get('ref')?.trim().toUpperCase();
+    if (code && /^MG-\d{5}$/.test(code)) sessionStorage.setItem('pending_agent_code', code);
+  }, [searchParams]);
   const pkgDef = getPackageDefinition(user?.package);
   const maxListings = user?.listingsLimit ?? pkgDef.limits.maxListings;
 
@@ -268,7 +272,8 @@ function DashboardContent() {
       phone: demoPhone,
       role: targetRole,
       package: demoPackage,
-      agentCode: targetRole === 'agent' ? 'MG-00102' : undefined,
+      agentCode: undefined,
+      referredByAgentCode: undefined,
       ownerCode: targetRole === 'owner' ? 'CN-00086' : undefined,
     };
 
@@ -2870,7 +2875,7 @@ function DashboardContent() {
                         Mã này được cấp cố định từ Supabase. Khi đổi gói hội viên hoặc thăng cấp lên TPKD, mã vẫn được giữ nguyên vĩnh viễn.
                       </p>
                     </div>
-                    <CodeBadge code={(user ? getUserAgentCode(user) : null) || 'MG-00102'} label="Mã CTV & Giới thiệu" />
+                    <CodeBadge code={user ? getUserAgentCode(user) || '' : ''} label="Mã CTV & Giới thiệu" />
                   </div>
 
                   {pkgDef.id === 'agency' || pkgDef.id === 'tpkd' || user?.role === 'admin' ? (
@@ -3137,7 +3142,7 @@ function DashboardContent() {
                         <div>
                           <p className="text-slate-400 font-medium">Chuyên viên phụ trách:</p>
                           <div className="mt-1 flex items-center gap-1 font-semibold text-slate-700">
-                            <CodeBadge code="MG-00102" label="Mã CTV" size="sm" />
+                            <CodeBadge code={user ? getUserAgentCode(user) || '' : ''} label="Mã CTV" size="sm" />
                           </div>
                         </div>
                       </div>
@@ -3157,8 +3162,7 @@ function DashboardContent() {
                   className="space-y-6"
                 >
                   <ReferralAgentConnect
-                    buyerEmail={user?.email}
-                    buyerId={user?.id}
+                    key={user?.id}
                     initialAgentCode={user?.referredByAgentCode}
                     onSuccess={(agentCode) => {
                       if (user) {

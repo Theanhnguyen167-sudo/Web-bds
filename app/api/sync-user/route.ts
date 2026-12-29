@@ -41,8 +41,9 @@ export async function POST(req: Request) {
 
     const validRoles = ['buyer', 'owner', 'agent', 'admin', 'user'];
     const existingBusinessRole = (existingUser?.notification_preferences as any)?.business_role;
-    // Ưu tiên role được truyền lên (khi đăng ký mới hoặc chuyển vai trò), sau đó đến role đã lưu trong DB
-    const assignedRole = (validRoles.includes(role) ? role : null) || existingBusinessRole || existingUser?.role || 'buyer';
+    // A sign-in sync must preserve the existing registration role.
+    const assignedRole = existingBusinessRole || (existingUser?.role === 'agent' ? 'agent' : null)
+      || (validRoles.includes(role) ? role : null) || existingUser?.role || 'buyer';
 
     // Ánh xạ an toàn về PostgreSQL enum 'user_role' hiện hành ('user' | 'agent' | 'admin')
     let dbRole = 'user';
@@ -61,26 +62,21 @@ export async function POST(req: Request) {
     };
 
     // Quản lý mã định danh: Mỗi tài khoản CHỈ có 1 mã duy nhất theo đúng vai trò đăng ký
-    let existingAgentCode: string | null = existingUser?.agent_code || currentPreferences?.agent_code || null;
     let existingOwnerCode: string | null = existingUser?.owner_code || currentPreferences?.owner_code || null;
 
     if (assignedRole === 'agent') {
-      if (!existingAgentCode) {
-        existingAgentCode = 'MG-00102';
-      }
+
       existingOwnerCode = null; // CTV không mang mã chủ nhà
     } else if (assignedRole === 'owner') {
       if (!existingOwnerCode) {
         existingOwnerCode = 'CN-00086';
       }
-      existingAgentCode = null; // Chủ nhà không mang mã CTV
     } else {
       // Người mua / Khách hàng / Admin: không cấp mã riêng
-      existingAgentCode = null;
       existingOwnerCode = null;
     }
 
-    updatedPreferences.agent_code = existingAgentCode;
+    delete updatedPreferences.agent_code;
     updatedPreferences.owner_code = existingOwnerCode;
 
     const payload: any = {
@@ -93,7 +89,7 @@ export async function POST(req: Request) {
       notification_preferences: updatedPreferences,
     };
 
-    if (existingAgentCode) payload.agent_code = existingAgentCode;
+    // public.users assigns agent_code on insert and preserves it on profile updates.
     if (existingOwnerCode) payload.owner_code = existingOwnerCode;
 
     const { data, error } = await supabase
@@ -112,7 +108,7 @@ export async function POST(req: Request) {
       data: {
         ...data,
         businessRole: assignedRole,
-        agentCode: existingAgentCode || data?.agent_code,
+        agentCode: data.agent_code,
         ownerCode: existingOwnerCode || data?.owner_code,
         referredByAgentCode: data?.referred_by_agent_code,
       },
@@ -153,9 +149,9 @@ export async function GET(req: Request) {
     const isOwner = businessRole === 'owner';
 
     // Mỗi tài khoản CHỈ có duy nhất 1 mã đúng vai trò đăng ký
-    const agentCode = isAgent ? (data.agent_code || prefs.agent_code || 'MG-00102') : null;
+    const agentCode = isAgent ? (data.agent_code || null) : null;
     const ownerCode = isOwner ? (data.owner_code || prefs.owner_code || 'CN-00086') : null;
-    const referredByAgentCode = data.referred_by_agent_code || prefs.referred_by_agent_code || null;
+    const referredByAgentCode = data.referred_by_agent_code || null;
 
     return NextResponse.json({
       success: true,

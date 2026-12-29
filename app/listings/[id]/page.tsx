@@ -7,6 +7,7 @@ import { getListingCoverImage } from '@/lib/listing-images';
 
 interface ListingPageProps {
   params: { id: string };
+  searchParams?: { ref?: string };
 }
 
 export async function generateMetadata({ params }: ListingPageProps): Promise<Metadata> {
@@ -39,14 +40,16 @@ export async function generateMetadata({ params }: ListingPageProps): Promise<Me
   };
 }
 
-export default async function ListingPage({ params }: ListingPageProps) {
+export default async function ListingPage({ params, searchParams }: ListingPageProps) {
   // Tra cứu thống nhất từ Supabase CSDL hoặc mock-data
   const listing = await getListingBySlugOrIdServer(params.id);
 
   if (listing) {
     // Chuyển hướng vĩnh viễn (Permanent redirect 301/308) từ URL cũ sang URL SEO chuẩn:
     // /listings/[id] -> /mua-ban/[loai-bds]/[quan]/[slug] hoặc /cho-thue/...
-    permanentRedirect(getListingUrl(listing));
+    const ref = searchParams?.ref;
+    const suffix = typeof ref === 'string' && /^MG-\d{5}$/i.test(ref) ? '?ref=' + ref.toUpperCase() : '';
+    permanentRedirect(getListingUrl(listing) + suffix);
   }
 
   // Nếu listing thực sự không tồn tại trên hệ thống -> KHÔNG redirect về homepage, trả về 404 Not Found

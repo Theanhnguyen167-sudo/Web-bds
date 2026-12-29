@@ -3,18 +3,14 @@
 import React, { useState, useEffect } from 'react';
 import { UserCheck, Search, Loader2, CheckCircle2, ShieldAlert, AlertCircle } from 'lucide-react';
 import { CodeBadge } from '@/components/common/CodeBadge';
-import { formatMgCode } from '@/lib/identification';
+import { referralHeaders } from '@/lib/services/referral-client';
 
 interface ReferralAgentConnectProps {
-  buyerEmail?: string;
-  buyerId?: string;
   initialAgentCode?: string | null;
   onSuccess?: (agentCode: string) => void;
 }
 
 export function ReferralAgentConnect({
-  buyerEmail,
-  buyerId,
   initialAgentCode,
   onSuccess,
 }: ReferralAgentConnectProps) {
@@ -32,17 +28,25 @@ export function ReferralAgentConnect({
 
   // Tra cứu thông tin người giới thiệu nếu đã có mã ban đầu
   useEffect(() => {
-    if (initialAgentCode) {
-      setConfirmedCode(initialAgentCode);
-      fetch(`/api/referral?code=${encodeURIComponent(initialAgentCode)}`)
-        .then((res) => res.json())
-        .then((data) => {
-          if (data.success && data.data) {
-            setConfirmedName(data.data.fullName);
-          }
-        })
-        .catch(() => {});
+    if (!initialAgentCode) {
+      const query = new URLSearchParams(window.location.search);
+      const pending = query.get('ref')?.trim().toUpperCase();
+      setConfirmedCode(null);
+      setConfirmedName(null);
+      setInputCode(pending || sessionStorage.getItem('pending_agent_code') || '');
+      return;
     }
+    sessionStorage.removeItem('pending_agent_code');
+    setConfirmedCode(initialAgentCode);
+    setConfirmedName(null);
+    const controller = new AbortController();
+    fetch(`/api/referral?code=${encodeURIComponent(initialAgentCode)}`, { signal: controller.signal })
+      .then(res => res.json())
+      .then(result => {
+        if (result.success && !controller.signal.aborted) setConfirmedName(result.data.fullName);
+      })
+      .catch(() => {});
+    return () => controller.abort();
   }, [initialAgentCode]);
 
   // 1. Kiểm tra mã môi giới
@@ -51,8 +55,8 @@ export function ReferralAgentConnect({
     setError(null);
     setPreviewAgent(null);
 
-    const clean = inputCode.trim();
-    if (!clean) {
+    const clean = inputCode.trim().toUpperCase();
+    if (!/^MG-\d{5}$/.test(clean)) {
       setError('Vui lòng nhập mã môi giới (VD: MG-00102)');
       return;
     }
@@ -77,19 +81,15 @@ export function ReferralAgentConnect({
 
   // 2. Xác nhận liên kết môi giới hỗ trợ
   const handleConfirmAgent = async () => {
-    if (!previewAgent) return;
+    if (!previewAgent || confirming) return;
     setError(null);
     setConfirming(true);
 
     try {
       const res = await fetch('/api/referral', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          buyerEmail,
-          buyerId,
-          agentCode: previewAgent.agentCode,
-        }),
+        headers: await referralHeaders(),
+        body: JSON.stringify({ agentCode: previewAgent.agentCode }),
       });
       const data = await res.json();
 
@@ -98,10 +98,11 @@ export function ReferralAgentConnect({
         return;
       }
 
-      setConfirmedCode(previewAgent.agentCode);
+      sessionStorage.removeItem('pending_agent_code');
+      setConfirmedCode(data.data.agentCode);
       setConfirmedName(previewAgent.fullName);
       setPreviewAgent(null);
-      if (onSuccess) onSuccess(previewAgent.agentCode);
+      onSuccess?.(data.data.agentCode);
     } catch {
       setError('Lỗi khi gửi xác nhận. Vui lòng thử lại.');
     } finally {
@@ -176,8 +177,10 @@ export function ReferralAgentConnect({
             <input
               type="text"
               placeholder="Nhập mã môi giới (VD: MG-00102)..."
+              disabled={loading || confirming}
               value={inputCode}
               onChange={(e) => {
+                setPreviewAgent(null);
                 setInputCode(e.target.value);
                 if (error) setError(null);
               }}

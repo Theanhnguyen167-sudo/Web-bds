@@ -223,7 +223,9 @@ export default function BookingModal({
 
       const finalSellerEmail = sellerEmail || targetListing?.authorEmail;
 
-      const brokerRefCode = user?.referredByAgentCode || (typeof window !== 'undefined' ? sessionStorage.getItem('active_booking_referral_code') : null) || undefined;
+      const brokerRefCode = user?.referredByAgentCode || undefined;
+      const listingBrokerCode = sessionStorage.getItem('active_booking_referral_property') === listingId
+        ? sessionStorage.getItem('active_booking_referral_code') || undefined : undefined;
       const targetListingCode = targetListing ? getListingIdentifier(targetListing) : undefined;
 
       // 1. Tạo thông báo mới chi tiết cho NGƯỜI BÁN (Chủ tin)
@@ -257,6 +259,7 @@ export default function BookingModal({
           createdAt: new Date().toISOString(),
           status: 'pending',
           brokerReferralCode: brokerRefCode,
+          listingBrokerCode,
         }
       };
 
@@ -286,6 +289,7 @@ export default function BookingModal({
           agentName,
           agentPhone,
           brokerReferralCode: brokerRefCode,
+          listingBrokerCode,
           createdAt: new Date().toISOString(),
           status: 'pending'
         };
@@ -310,12 +314,14 @@ export default function BookingModal({
             listingId,
             listingCode: targetListingCode,
             brokerReferralCode: brokerRefCode,
+            listingBrokerCode,
             bookingData: {
               title: newNotif.title,
               content: newNotif.content,
               buyerName: name.trim(),
               buyerPhone: phone.trim(),
               brokerReferralCode: brokerRefCode,
+              listingBrokerCode,
               listingCode: targetListingCode,
             }
           })
@@ -805,7 +811,7 @@ export default function BookingModal({
                       {name} ({phone})
                     </span>
                   </div>
-                  {typeof window !== 'undefined' && sessionStorage.getItem('active_booking_referral_code') && (
+                  {typeof window !== 'undefined' && sessionStorage.getItem('active_booking_referral_property') === listingId && sessionStorage.getItem('active_booking_referral_code') && (
                     <div className="flex items-center justify-between border-t border-slate-200 pt-2">
                       <span className="text-slate-500">Chuyên viên đồng hành:</span>
                       <span className="font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded text-xs border border-blue-200">

@@ -24,6 +24,7 @@ export interface AppointmentData {
   purpose?: string;
   createdAt?: string;
   status?: 'pending' | 'confirmed' | 'cancelled';
+  listingBrokerCode?: string;
   brokerReferralCode?: string;
 }
 

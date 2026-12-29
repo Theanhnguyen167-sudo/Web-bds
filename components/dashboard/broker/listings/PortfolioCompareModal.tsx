@@ -1,5 +1,7 @@
 'use client';
 
+import { useApp } from '@/lib/context/AppContext';
+import { getUserAgentCode } from '@/lib/identification';
 import React, { useState } from 'react';
 import { X, Check, Copy, FileText, Printer, Building2, ShieldCheck } from 'lucide-react';
 import { BrokerListing } from '@/types/broker-listing';
@@ -19,6 +21,8 @@ export const PortfolioCompareModal: React.FC<PortfolioCompareModalProps> = ({
   listings,
   profile,
 }) => {
+  const { user } = useApp();
+  const savedCode = user ? getUserAgentCode(user) : null;
   const [copied, setCopied] = useState(false);
 
   if (!isOpen || listings.length === 0) return null;
@@ -36,7 +40,7 @@ ${listings.map((l, i) => `
 - Kết cấu: ${l.floors || 4} tầng | ${l.bedrooms || 3} phòng ngủ | ${l.bathrooms || 3} vệ sinh
 - Hướng: ${l.direction || 'Đông Nam'} | Mặt tiền: ${l.frontageWidth || 5}m
 - Pháp lý: ${l.legalStatus}
-- Link thẩm định: https://hanoirealty.vn/listings/${l.id}?ref=${profile.referralCode || profile.brokerCode}
+- Link thẩm định: https://hanoirealty.vn/listings/${l.id}${savedCode ? '?ref=' + savedCode : ''}
 `).join('\n--------------------------------------------------')}`;
 
   const handleCopy = async () => {

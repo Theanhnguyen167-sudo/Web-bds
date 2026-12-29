@@ -116,6 +116,10 @@ function BrokerReferralBadgeInner({
 
   // Kiểm tra ref từ URL hoặc từ localStorage khi mount
   useEffect(() => {
+    const controller = new AbortController();
+    setBroker(null);
+    setIsConfirmed(false);
+    setShowChangeModal(false);
     let codeToUse = rawRef ? rawRef.trim().toUpperCase() : null;
 
     if (!codeToUse && typeof window !== 'undefined') {
@@ -131,6 +135,21 @@ function BrokerReferralBadgeInner({
 
     if (codeToUse) {
       setActiveCode(codeToUse);
+      if (/^MG-/i.test(codeToUse)) {
+        const code = codeToUse;
+        fetch('/api/referral?code=' + encodeURIComponent(code), { signal: controller.signal })
+          .then(response => response.json())
+          .then(({ data }) => {
+            if (!data || controller.signal.aborted) return;
+            setBroker({
+              brokerCode: data.agentCode, fullName: data.fullName, avatarUrl: data.avatarUrl || '',
+              phone: '', role: 'ctv', roleTitle: 'Môi giới phụ trách căn', districtFocus: 'Hà Nội',
+              rating: 0, totalReviews: 0, isVerified: false,
+            });
+          })
+          .catch(() => { if (!controller.signal.aborted) setBroker(null); });
+        return () => controller.abort();
+      }
       // Tìm trong danh bạ hoặc tạo fallback
       const found = KNOWN_BROKERS[codeToUse] || {
         brokerCode: codeToUse,
@@ -184,6 +203,7 @@ function BrokerReferralBadgeInner({
         };
         localStorage.setItem(storageKey, JSON.stringify(payload));
         // Gắn vào session chung cho các form đặt lịch
+        sessionStorage.setItem('active_booking_referral_property', propertyId);
         sessionStorage.setItem('active_booking_referral_code', broker.brokerCode);
         sessionStorage.setItem('active_booking_referral_name', broker.fullName);
 
@@ -209,6 +229,7 @@ function BrokerReferralBadgeInner({
     if (typeof window !== 'undefined') {
       try {
         localStorage.removeItem(storageKey);
+        sessionStorage.removeItem('active_booking_referral_property');
         sessionStorage.removeItem('active_booking_referral_code');
         sessionStorage.removeItem('active_booking_referral_name');
         window.dispatchEvent(
@@ -219,7 +240,7 @@ function BrokerReferralBadgeInner({
   };
 
   // Hành động: Nhập mã thủ công
-  const handleApplyManualCode = (e: React.FormEvent) => {
+  const handleApplyManualCode = async (e: React.FormEvent) => {
     e.preventDefault();
     const clean = manualCodeInput.trim().toUpperCase();
     if (!clean) {
@@ -227,6 +248,28 @@ function BrokerReferralBadgeInner({
       return;
     }
 
+    if (clean.startsWith('MG-')) {
+      try {
+        const res = await fetch('/api/referral?code=' + encodeURIComponent(clean));
+        const result = await res.json();
+        if (!res.ok || !result.success) {
+          setManualError(result.error || 'Không tìm thấy môi giới');
+          return;
+        }
+        setBroker({
+          brokerCode: result.data.agentCode, fullName: result.data.fullName, avatarUrl: result.data.avatarUrl || '',
+          phone: '', role: 'ctv', roleTitle: 'Môi giới phụ trách căn', districtFocus: 'Hà Nội',
+          rating: 0, totalReviews: 0, isVerified: false,
+        });
+        setActiveCode(clean);
+        setIsConfirmed(false);
+        setShowManualBox(false);
+        setShowChangeModal(false);
+      } catch {
+        setManualError('Không tra cứu được mã môi giới');
+      }
+      return;
+    }
     const found = KNOWN_BROKERS[clean] || {
       brokerCode: clean,
       fullName: 'Chuyên viên HaNoi Realty',
@@ -260,6 +303,7 @@ function BrokerReferralBadgeInner({
             updatedAt: new Date().toISOString(),
           })
         );
+        sessionStorage.setItem('active_booking_referral_property', propertyId);
         sessionStorage.setItem('active_booking_referral_code', clean);
       } catch {}
     }
@@ -361,11 +405,11 @@ function BrokerReferralBadgeInner({
       {/* 2. Thông tin Môi giới (Avatar, Tên, Mã, Đánh giá) */}
       <div className="flex items-start gap-3.5 pt-1">
         <div className="relative shrink-0">
-          <img
+          {broker.avatarUrl && <img
             src={broker.avatarUrl}
             alt={broker.fullName}
             className="w-13 h-13 sm:w-14 sm:h-14 rounded-full object-cover ring-2 ring-white border border-slate-200 shadow-xs"
-          />
+          />}
           {broker.isVerified && (
             <span
               className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-blue-600 text-white ring-2 ring-white"
@@ -390,14 +434,14 @@ function BrokerReferralBadgeInner({
             {broker.roleTitle} • {broker.districtFocus}
           </p>
 
-          <div className="flex items-center gap-2 mt-1 text-[11px]">
+          {broker.totalReviews > 0 && <div className="flex items-center gap-2 mt-1 text-[11px]">
             <div className="flex items-center text-amber-500 font-bold gap-0.5">
               <Star className="h-3 w-3 fill-amber-400" />
               <span>{broker.rating}</span>
             </div>
             <span className="text-slate-300">•</span>
             <span className="text-slate-500">{broker.totalReviews} lượt đánh giá tốt</span>
-          </div>
+          </div>}
         </div>
       </div>
 
@@ -440,13 +484,13 @@ function BrokerReferralBadgeInner({
           </button>
 
           <div className="flex items-center gap-2">
-            <a
+            {broker.phone && <a
               href={`tel:${broker.phone.replace(/[^0-9]/g, '')}`}
               className="inline-flex items-center gap-1 text-slate-600 hover:text-emerald-700 font-semibold"
             >
               <Phone className="h-3 w-3 text-emerald-600" />
               <span>{broker.phone}</span>
-            </a>
+            </a>}
           </div>
         </div>
       </div>

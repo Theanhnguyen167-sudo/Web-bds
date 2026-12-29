@@ -111,7 +111,7 @@ export function getUserAgentCode(user: {
   agent_code?: string | null;
   role?: string;
 }): string | null {
-  const isAgent = user?.role === 'agent' || user?.role === 'broker' || user?.role === 'agency';
+  const isAgent = user?.role === 'agent' || user?.role === 'broker' || user?.role === 'agency' || user?.role === 'tpkd';
   if (!isAgent) return null;
 
   if (user?.agentCode && CODE_REGEX.MG.test(user.agentCode)) {
@@ -120,7 +120,7 @@ export function getUserAgentCode(user: {
   if (user?.agent_code && CODE_REGEX.MG.test(user.agent_code)) {
     return user.agent_code.toUpperCase();
   }
-  return formatMgCode(user?.id || 102);
+  return null;
 }
 
 /**

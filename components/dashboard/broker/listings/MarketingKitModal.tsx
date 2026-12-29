@@ -1,5 +1,7 @@
 'use client';
 
+import { useApp } from '@/lib/context/AppContext';
+import { getUserAgentCode } from '@/lib/identification';
 import React, { useState } from 'react';
 import { 
   X, 
@@ -38,6 +40,8 @@ export const MarketingKitModal: React.FC<MarketingKitModalProps> = ({
   listing,
   profile,
 }) => {
+  const { user } = useApp();
+  const savedCode = user ? getUserAgentCode(user) : null;
   const [copiedText, setCopiedText] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [activeTab, setActiveTab] = useState<'text' | 'photos'>('text');
@@ -48,8 +52,8 @@ export const MarketingKitModal: React.FC<MarketingKitModalProps> = ({
   if (!isOpen || !listing) return null;
 
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://hanoirealty.vn';
-  const referralCode = profile.referralCode || profile.brokerCode;
-  const referralLink = `${origin}/listings/${listing.id}?ref=${encodeURIComponent(referralCode)}`;
+  const referralCode = savedCode || '';
+  const referralLink = `${origin}/listings/${listing.id}${referralCode ? `?ref=${encodeURIComponent(referralCode)}` : ''}`;
 
   // 1. Template Facebook / Fanpage / Group chi tiết
   const fbTemplate = `🏠 SIÊU PHẨM ${listing.title.toUpperCase()}
@@ -65,7 +69,7 @@ export const MarketingKitModal: React.FC<MarketingKitModalProps> = ({
 - Chủ nhà thiện chí, sẵn sàng thương lượng và hỗ trợ thủ tục công chứng sang tên ngay.
 
 📞 LIÊN HỆ TƯ VẤN & XEM NHÀ THỰC TẾ MIỄN PHÍ 24/7:
-👤 Chuyên viên tư vấn: ${profile.fullName} (Mã CV: ${profile.brokerCode})
+👤 Chuyên viên tư vấn: ${profile.fullName} (Mã CV: ${savedCode || '—'})
 📱 Hotline/Zalo: ${profile.phone}
 🌐 Xem chi tiết hồ sơ thẩm định BĐS tại: ${referralLink}`;
 

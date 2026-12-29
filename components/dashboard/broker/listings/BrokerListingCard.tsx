@@ -1,5 +1,7 @@
 'use client';
 
+import { useApp } from '@/lib/context/AppContext';
+import { getUserAgentCode } from '@/lib/identification';
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { 
@@ -41,6 +43,8 @@ export const BrokerListingCard: React.FC<BrokerListingCardProps> = ({
   onOpenMarketingKit,
   onRestrictedClick,
 }) => {
+  const { user } = useApp();
+  const savedCode = user ? getUserAgentCode(user) : null;
   const [copied, setCopied] = useState(false);
 
   // Điều kiện được xem thông tin nội bộ & sử dụng công cụ chuyên sâu
@@ -48,7 +52,8 @@ export const BrokerListingCard: React.FC<BrokerListingCardProps> = ({
 
   const handleCopyLink = async () => {
     const origin = typeof window !== 'undefined' ? window.location.origin : 'https://hanoirealty.vn';
-    const refLink = `${origin}/listings/${listing.id}?ref=${encodeURIComponent(profile.referralCode || profile.brokerCode)}`;
+    if (!savedCode) return;
+    const refLink = `${origin}/listings/${listing.id}?ref=${encodeURIComponent(savedCode)}`;
     
     try {
       if (navigator.clipboard) {
@@ -207,7 +212,7 @@ export const BrokerListingCard: React.FC<BrokerListingCardProps> = ({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={handleCopyLink}
+                disabled={!savedCode} onClick={handleCopyLink}
                 className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
               >
                 {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Share2 className="h-3.5 w-3.5" />}
@@ -351,7 +356,7 @@ export const BrokerListingCard: React.FC<BrokerListingCardProps> = ({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={handleCopyLink}
+            disabled={!savedCode} onClick={handleCopyLink}
             className="flex-1 inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
           >
             {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}

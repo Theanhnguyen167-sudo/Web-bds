@@ -128,8 +128,16 @@ export default function AuthPageContent({
   const pathname = usePathname();
   const { setUser, addToast } = useApp();
 
+  const referral = searchParams?.get('ref')?.trim().toUpperCase();
+  useEffect(() => {
+    if (referral && /^MG-\d{5}$/.test(referral)) sessionStorage.setItem('pending_agent_code', referral);
+  }, [referral]);
   const redirectTarget = searchParams?.get('redirect');
   const navigateAfterAuth = (defaultRoute: string) => {
+    if (sessionStorage.getItem('pending_agent_code')) {
+      router.push('/dashboard?tab=referral');
+      return;
+    }
     if (redirectTarget) {
       router.push(redirectTarget);
     } else {
@@ -274,13 +282,14 @@ export default function AuthPageContent({
       // 3. Cập nhật phiên đăng nhập Client
       setUser({
         ...mockUser,
+        agentCode: undefined,
+        referredByAgentCode: undefined,
         id: userId,
         name: fullName.trim(),
         email: email.trim(),
         phone: phoneNumber.trim(),
         role: registerRole,
         package: 'Free',
-        agentCode: registerRole === 'agent' ? 'MG-00102' : undefined,
         ownerCode: registerRole === 'owner' ? 'CN-00086' : undefined,
       });
 
@@ -344,13 +353,14 @@ export default function AuthPageContent({
         // 3. Cập nhật Session AppContext
         setUser({
           ...mockUser,
+          agentCode: undefined,
+          referredByAgentCode: undefined,
           id: authUser?.id || `user_${Date.now()}`,
           name: userName,
           email: email.trim(),
           phone: userPhone,
           role: userRole,
           package: userRole === 'admin' ? 'Agency' : 'Free',
-          agentCode: userRole === 'agent' ? 'MG-00102' : undefined,
           ownerCode: userRole === 'owner' ? 'CN-00086' : undefined,
         });
 
@@ -376,12 +386,13 @@ export default function AuthPageContent({
       setTimeout(() => {
         setUser({
           ...mockUser,
+          agentCode: undefined,
+          referredByAgentCode: undefined,
           id: 'phone_' + Date.now(),
           name: `Thành viên (${phoneNumber.slice(-4)})`,
           phone: phoneNumber.trim(),
           role: 'buyer',
           package: 'Free',
-          agentCode: undefined,
           ownerCode: undefined,
         });
         addToast(`🎉 Đăng nhập thành công với số ${phoneNumber}!`, 'success');
@@ -432,7 +443,7 @@ export default function AuthPageContent({
                   email: userEmail,
                   full_name: detectedName,
                   avatar_url: fbUser.photoURL || null,
-                  role: mode === 'register' ? registerRole : 'buyer',
+                  role: mode === 'register' ? registerRole : undefined,
                 }),
               });
               if (mode === 'register') detectedRole = registerRole;
@@ -444,13 +455,14 @@ export default function AuthPageContent({
 
         setUser({
           ...mockUser,
+          agentCode: undefined,
+          referredByAgentCode: undefined,
           id: fbUser.uid,
           name: detectedName,
           email: userEmail,
           avatar: fbUser.photoURL || mockUser.avatar,
           role: detectedRole,
           package: detectedRole === 'admin' ? 'Agency' : 'Free',
-          agentCode: detectedRole === 'agent' ? 'MG-00102' : undefined,
           ownerCode: detectedRole === 'owner' ? 'CN-00086' : undefined,
         });
 
@@ -510,13 +522,14 @@ export default function AuthPageContent({
     setTimeout(() => {
       setUser({
         ...mockUser,
+        agentCode: undefined,
+        referredByAgentCode: undefined,
         id: `${role}_demo_01`,
         name: demoName,
         email: demoEmail,
         phone: demoPhone,
         role: role,
         package: demoPackage,
-        agentCode: role === 'agent' ? 'MG-00102' : undefined,
         ownerCode: role === 'owner' ? 'CN-00086' : undefined,
       });
 

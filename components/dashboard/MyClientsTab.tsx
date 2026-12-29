@@ -18,6 +18,7 @@ import {
   Loader2
 } from 'lucide-react';
 import { CodeBadge } from '@/components/common/CodeBadge';
+import { referralHeaders } from '@/lib/services/referral-client';
 import { getUserAgentCode } from '@/lib/identification';
 
 interface ClientItem {
@@ -42,29 +43,40 @@ export function MyClientsTab({ user, appointments = [] }: MyClientsTabProps) {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
 
-  const agentCode = (user ? getUserAgentCode(user) : null) || 'MG-00102';
+  const [error, setError] = useState('');
+  const agentCode = user ? getUserAgentCode(user) : null;
   const referralLink = typeof window !== 'undefined'
     ? `${window.location.origin}/register?ref=${agentCode}`
     : `https://hanoirealty.vn/register?ref=${agentCode}`;
 
-  const fetchClients = async () => {
+  const fetchClients = async (signal?: AbortSignal) => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/referral?action=clients&agent_code=${encodeURIComponent(agentCode)}`);
+      setError('');
+      setClients([]);
+      if (!agentCode) return;
+      const res = await fetch('/api/referral?action=clients', { headers: await referralHeaders(), cache: 'no-store', signal });
       const json = await res.json();
+      if (signal?.aborted) return;
       if (json.success && Array.isArray(json.data)) {
         setClients(json.data);
+      } else {
+        setError(json.error || 'Không tải được danh sách khách hàng');
       }
     } catch (err) {
+      if (signal?.aborted) return;
+      setError('Không tải được danh sách khách hàng');
       console.warn('Lỗi tải danh sách khách hàng:', err);
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchClients();
-  }, [agentCode]);
+    const controller = new AbortController();
+    void fetchClients(controller.signal);
+    return () => controller.abort();
+  }, [agentCode, user?.id]);
 
   const handleCopyLink = () => {
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
@@ -84,8 +96,10 @@ export function MyClientsTab({ user, appointments = [] }: MyClientsTabProps) {
     );
   });
 
+  if (!agentCode) return <p>Chưa có mã MG được lưu cho tài khoản này.</p>;
   return (
     <div className="space-y-6">
+      {error && <p role="alert">{error}</p>}
       {/* Header Banner */}
       <div className="rounded-3xl border border-border bg-white p-6 sm:p-8 shadow-sm space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -107,7 +121,7 @@ export function MyClientsTab({ user, appointments = [] }: MyClientsTabProps) {
           </div>
 
           <button
-            onClick={fetchClients}
+            onClick={() => fetchClients()}
             disabled={loading}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer self-start sm:self-auto"
           >
@@ -190,7 +204,7 @@ export function MyClientsTab({ user, appointments = [] }: MyClientsTabProps) {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filteredClients.map((client) => {
-            const confirmedDate = new Date(client.confirmedAt);
+            const confirmedDate = new Date(client.confirmedAt || NaN);
             const dateStr = !isNaN(confirmedDate.getTime())
               ? `${confirmedDate.toLocaleDateString('vi-VN')} lúc ${confirmedDate.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`
               : 'Gần đây';

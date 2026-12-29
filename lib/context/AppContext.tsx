@@ -1,5 +1,6 @@
 'use client';
 
+import { referralHeaders } from '@/lib/services/referral-client';
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { mockListings, mockUser, ListingItem } from '@/lib/mock-data';
 import { createClient } from '@/lib/supabase/client';
@@ -233,6 +234,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [user]);
 
+  // Auth callbacks can finish before registration has written public.users.
+  useEffect(() => {
+    if (!user?.id || user.id.endsWith('_demo_01')) return;
+    const controller = new AbortController();
+    async function refreshReferral() {
+      try {
+        const headers = await referralHeaders();
+        if (!headers.has('Authorization')) return;
+        const response = await fetch('/api/referral?action=me', {
+          headers, cache: 'no-store', signal: controller.signal,
+        });
+        if (!response.ok) return;
+        const { data } = await response.json();
+        if (!controller.signal.aborted) {
+          setUser(previous => previous && previous.id === user?.id ? {
+            ...previous,
+            agentCode: data.agentCode || undefined,
+            referredByAgentCode: data.referredByAgentCode || undefined,
+          } : previous);
+        }
+      } catch {
+        // Keep the authenticated profile when the referral service is offline.
+      }
+    }
+    void refreshReferral();
+    return () => controller.abort();
+  }, [user?.id, user?.role]);
+
   const [listings, setListings] = useState<ListingItem[]>(() => {
     return getLocalListings();
   });
@@ -292,7 +321,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80';
 
       const validDbRoles = ['admin', 'tpkd', 'agent', 'broker', 'owner', 'buyer'];
-      const userRole = profile?.role && validDbRoles.includes(profile.role) ? profile.role : 'buyer';
+      const savedRole = profile?.notification_preferences?.business_role || profile?.role || sessionUser.user_metadata?.role;
+      const userRole = validDbRoles.includes(savedRole) ? savedRole : 'buyer';
       const verificationStatus = profile?.verification_status || (userRole === 'admin' ? 'verified' : 'pending');
 
       // Gói dịch vụ: Mặc định luôn là 'Free'. Chỉ nhận gói cao hơn nếu user đã thanh toán trong DB hoặc là admin
@@ -317,7 +347,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         role: userRole,
         verificationStatus: verificationStatus,
         avatar: avatar,
-        agentCode: (userRole === 'agent') ? (profile?.agent_code || 'MG-00102') : undefined,
+        agentCode: (userRole === 'agent') ? (profile?.agent_code || undefined) : undefined,
         ownerCode: (userRole === 'owner') ? (profile?.owner_code || 'CN-00086') : undefined,
         referredByAgentCode: profile?.referred_by_agent_code || undefined,
         package: pkgDef.name,
@@ -373,7 +403,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       const validRoles = ['admin', 'tpkd', 'agent', 'broker', 'owner', 'buyer'];
-      const userRole = dbUser?.role && validRoles.includes(dbUser.role) ? dbUser.role : 'buyer';
+      const savedRole = dbUser?.businessRole || dbUser?.role;
+      const userRole = validRoles.includes(savedRole) ? savedRole : 'buyer';
       const verificationStatus = dbUser?.verification_status || (userRole === 'admin' ? 'verified' : 'pending');
 
       let userPackage = 'Free';
@@ -397,7 +428,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         role: userRole,
         verificationStatus: verificationStatus,
         avatar: avatar,
-        agentCode: ((userRole as string) === 'agent') ? (dbUser?.agent_code || dbUser?.agentCode || 'MG-00102') : undefined,
+        agentCode: ((userRole as string) === 'agent') ? (dbUser?.agent_code || dbUser?.agentCode || undefined) : undefined,
         ownerCode: ((userRole as string) === 'owner') ? (dbUser?.owner_code || dbUser?.ownerCode || 'CN-00086') : undefined,
         referredByAgentCode: dbUser?.referred_by_agent_code || dbUser?.referredByAgentCode || undefined,
         package: fbPkgDef.name,

@@ -1,5 +1,7 @@
 'use client';
 
+import { useApp } from '@/lib/context/AppContext';
+import { getUserAgentCode } from '@/lib/identification';
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { 
@@ -27,11 +29,14 @@ export const BrokerHeader: React.FC<BrokerHeaderProps> = ({
   profile,
   onToggleSidebarMobile,
 }) => {
+  const { user } = useApp();
+  const savedCode = user ? getUserAgentCode(user) : null;
   const [copied, setCopied] = useState(false);
 
   const handleCopyReferral = async () => {
     const origin = typeof window !== 'undefined' ? window.location.origin : 'https://hanoirealty.vn';
-    const refLink = `${origin}?ref=${encodeURIComponent(profile.referralCode || profile.brokerCode)}`;
+    if (!savedCode) return;
+    const refLink = `${origin}/register?ref=${encodeURIComponent(savedCode)}`;
     
     try {
       if (navigator.clipboard && window.isSecureContext) {
@@ -178,7 +183,7 @@ export const BrokerHeader: React.FC<BrokerHeaderProps> = ({
                   {profile.fullName}
                 </span>
                 <span className="font-mono text-xs font-medium text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
-                  {profile.brokerCode}
+                  {savedCode || '—'}
                 </span>
                 {renderRoleBadge(profile.role)}
               </div>
@@ -204,6 +209,7 @@ export const BrokerHeader: React.FC<BrokerHeaderProps> = ({
           {/* Nút copy link giới thiệu gắn mã môi giới */}
           <button
             type="button"
+            disabled={!savedCode}
             onClick={handleCopyReferral}
             className={cn(
               "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-all shadow-sm",
@@ -223,7 +229,7 @@ export const BrokerHeader: React.FC<BrokerHeaderProps> = ({
                 <Share2 className="h-3.5 w-3.5 text-blue-600" />
                 <span className="hidden sm:inline">Link giới thiệu</span>
                 <span className="font-mono font-bold text-[11px] text-blue-800">
-                  #{profile.referralCode || profile.brokerCode}
+                  {savedCode || 'Chưa có mã MG'}
                 </span>
               </>
             )}
