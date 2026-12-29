@@ -37,4 +37,5 @@ next-env.d.ts
 # cache & clones
 .npm-cache/
 Web-bds/
+/supabase/.temp/
 

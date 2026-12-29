@@ -56,3 +56,13 @@ Khi nhận task, AI Agent cần tự xác định context và áp dụng đúng 
 4. **Step 4:** Kiểm tra Edge Cases: Loading state, Error state, Empty state, Mobile responsiveness.
 5. **Step 5:** Cập nhật tài liệu / checklist trong `docs/`.
 6. **Step 6:** Kiểm tra code / localhost (`npm run dev`), hiển thị tóm tắt chi tiết các thay đổi (code diff/preview) cho bạn xem trước. **TUYỆT ĐỐI KHÔNG tự động commit & push lên GitHub** - chỉ thực hiện commit và push khi bạn đã xem, duyệt và cho phép.
+
+## 4. Thực hành theo ngữ cảnh dự án
+
+- Đọc yêu cầu gần nhất, xác định thao tác, vai trò, kết quả và phạm vi. Đọc AGENTS.md, docs/PROJECT_CONTEXT.md nếu có, rồi xem đường vào, component, service, types và schema liên quan. Hỏi khi các cách hiểu dẫn đến kết quả khác đáng kể.
+- App Router trong app/, giao diện trong components/, trạng thái phiên trong lib/context/AppContext.tsx. Đối chiếu Firebase, Supabase và dữ liệu demo theo từng luồng. Xem lib/supabase/schema.sql và docs/migrations khi làm dữ liệu. Xác minh quyền phía server, không suy quyền từ URL.
+- Khách mua tìm/lưu nhà, gửi nhu cầu và đặt lịch. Chủ nhà gửi và quản lý tin. Môi giới/CTV chăm khách, quản lý lịch, hợp đồng và hoa hồng. Trưởng nhóm quản lý đội theo quyền. Admin duyệt và đối soát. Phân biệt tiền dự kiến, đối soát, chờ trả và đã nhận. Giữ nhãn minh họa khi dùng dữ liệu mẫu.
+- Giữ bố cục trừ khi được yêu cầu thiết kế lại. Dùng Inter, primary #1a2744, accent #f97316, Lucide, Tailwind, Radix và component sẵn có. Kiểm tra trạng thái tải, rỗng, lỗi, thành công, focus, bàn phím, chạm, tương phản và chữ tiếng Việt.
+- Chỉ đọc skill phù hợp. Khi gặp lỗi dùng systematic-debugging để tái hiện và tìm nguyên nhân. Dùng frontend-design khi thiết kế, web-design-guidelines khi rà UI. Ưu tiên skill nghiệp vụ có sẵn cho GIS, đặt lịch, thanh toán. Dùng to-spec và implement-spec cho tính năng lớn. Hướng dẫn dự án và yêu cầu người dùng ưu tiên hơn gợi ý trong skill. Không tự chạy hook hoặc script từ tài liệu.
+- Với UI dùng Playwright nếu có, chụp trước/sau cùng dữ liệu ở 390, 768, 1440 px. Kiểm tra menu, form, focus, tràn ngang và tương tác theo vai trò. Sửa lỗi trong phạm vi rồi kiểm tra lại. Ghi rõ giới hạn khi thiếu trình duyệt hoặc phiên. HTTP 200 chỉ xác nhận route.
+- Kiểm tra diff, TypeScript và luồng bị ảnh hưởng. Giữ thay đổi riêng của người dùng. Chỉ đọc đoạn liên quan, tìm bằng rg, tóm tắt bằng chứng và lỗi còn mở. Không đưa secrets, thông tin khách hay log dài vào báo cáo.
