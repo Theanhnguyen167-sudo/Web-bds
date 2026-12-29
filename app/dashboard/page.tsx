@@ -9,7 +9,6 @@ import { useApp } from '@/lib/context/AppContext';
 import { formatCurrencyVND, formatPricePerM2 } from '@/lib/utils';
 import { CodeBadge } from '@/components/common/CodeBadge';
 import { ReferralAgentConnect } from '@/components/dashboard/ReferralAgentConnect';
-import { AgentOverviewDemo } from '@/components/dashboard/AgentOverviewDemo';
 import { MyClientsTab } from '@/components/dashboard/MyClientsTab';
 import { FinancesTab } from '@/components/dashboard/finances/FinancesTab';
 import { getUserAgentCode, getUserOwnerCode } from '@/lib/identification';
@@ -86,7 +85,6 @@ import {
 } from '@/lib/packages/package-config';
 
 type TabType =
-  | 'agent-overview'
   | 'overview'
   | 'listings'
   | 'appointments'
@@ -108,7 +106,6 @@ type TabType =
   | 'owner-support';
 
 const VALID_TABS: TabType[] = [
-  'agent-overview',
   'overview',
   'listings',
   'appointments',
@@ -226,9 +223,72 @@ function DashboardContent() {
     addToast(`⚡ Đã kích hoạt nhanh Gói ${def.name}! Toàn bộ hạn mức và đặc quyền công nghệ đã được nạp.`, 'success');
   };
 
-  const isOwnerUser = user?.role === 'owner';
-  const isAgentUser = ['agent', 'broker', 'agency', 'tpkd', 'admin'].includes(user?.role || '');
-  const isBuyerUser = !isOwnerUser && !isAgentUser;
+  const queryRole = searchParams.get('role');
+
+  // Nhận diện vai trò chuẩn xác và linh hoạt theo query param hoặc thuộc tính user
+  const isOwnerUser =
+    queryRole === 'owner' ||
+    (!queryRole && (user?.role === 'owner' || user?.email === 'chunha@hanoirealty.vn' || Boolean(user?.name && user.name.includes('Chủ nhà'))));
+
+  const isBuyerUser =
+    !isOwnerUser &&
+    (queryRole === 'buyer' ||
+      (!queryRole && (user?.role === 'buyer' || user?.role === 'user' || user?.role === 'customer' || user?.email === 'khachhang@hanoirealty.vn' || Boolean(user?.name && user.name.includes('Khách mua')))) ||
+      (!queryRole && !user?.role));
+
+  const isAgentUser = !isOwnerUser && !isBuyerUser;
+
+  // Chuyển đổi vai trò nhanh để kiểm thử trực quan tức thì
+  const handleSwitchDemoRole = (targetRole: 'buyer' | 'owner' | 'agent') => {
+    let demoName = 'Nguyễn Minh Tuấn (Khách mua)';
+    let demoEmail = 'khachhang@hanoirealty.vn';
+    let demoPhone = '0912 345 678';
+    let demoPackage = 'Free';
+    let defaultTab: TabType = 'overview';
+
+    if (targetRole === 'owner') {
+      demoName = 'Phạm Quốc Dũng';
+      demoEmail = 'chunha@hanoirealty.vn';
+      demoPhone = '0988 765 432';
+      demoPackage = 'Free';
+      defaultTab = 'owner-overview';
+    } else if (targetRole === 'agent') {
+      demoName = 'Trần Thị Thu Hà (Môi giới VIP)';
+      demoEmail = 'moigioi@hanoirealty.vn';
+      demoPhone = '0977 889 900';
+      demoPackage = 'Pro';
+      defaultTab = 'listings';
+    }
+
+    const updatedUser = {
+      ...(user || {}),
+      id: `${targetRole}_demo_01`,
+      name: demoName,
+      email: demoEmail,
+      phone: demoPhone,
+      role: targetRole,
+      package: demoPackage,
+      agentCode: targetRole === 'agent' ? 'MG-00102' : undefined,
+      ownerCode: targetRole === 'owner' ? 'CN-00086' : undefined,
+    };
+
+    setUser(updatedUser as any);
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('hanoi_current_user', JSON.stringify(updatedUser));
+      } catch {}
+      const url = new URL(window.location.href);
+      url.searchParams.set('role', targetRole);
+      url.searchParams.set('tab', defaultTab);
+      window.history.replaceState({}, '', url.toString());
+    }
+
+    setActiveTab(defaultTab);
+    addToast(
+      `Đã chuyển sang vai trò: ${targetRole === 'buyer' ? 'Khách hàng (Buyer)' : targetRole === 'owner' ? 'Chủ nhà (Owner)' : 'Môi giới (Agent)'}`,
+      'info'
+    );
+  };
 
   const [activeTab, setActiveTab] = useState<TabType>(() => {
     if (tabQuery && VALID_TABS.includes(tabQuery)) {
@@ -236,7 +296,7 @@ function DashboardContent() {
     }
     if (isOwnerUser) return 'owner-overview';
     if (isBuyerUser) return 'overview';
-    return 'agent-overview';
+    return 'listings';
   });
   const [unreadNotifCount, setUnreadNotifCount] = useState<number>(3);
   const [appointments, setAppointments] = useState<any[]>([]);
@@ -246,6 +306,17 @@ function DashboardContent() {
   const [selectedScheduleDate, setSelectedScheduleDate] = useState<Date>(new Date());
   const [selectedScheduleListingId, setSelectedScheduleListingId] = useState<string>('all');
   const [buyerRequests, setBuyerRequests] = useState<any[]>([]);
+
+  // Sync tab with URL query parameter on load
+  useEffect(() => {
+    if (tabQuery && VALID_TABS.includes(tabQuery)) {
+      setActiveTab(tabQuery);
+    } else if (isOwnerUser && (activeTab === 'overview' || activeTab === 'listings')) {
+      setActiveTab('owner-overview');
+    } else if (isBuyerUser && (activeTab === 'listings' || activeTab === 'owner-overview')) {
+      setActiveTab('overview');
+    }
+  }, [tabQuery, isOwnerUser, isBuyerUser]);
 
   // Load and sync appointments for the current user
   useEffect(() => {
@@ -604,7 +675,6 @@ function DashboardContent() {
       items: [
         ...(isAgentUser
           ? [
-              { id: 'agent-overview' as TabType, label: 'T?ng quan', icon: LayoutGrid },
               { id: 'clients' as TabType, label: 'Khách hàng của tôi', icon: Users },
             ]
           : []),
@@ -671,24 +741,61 @@ function DashboardContent() {
     },
   ];
 
-  const allowedTabKey = (isOwnerUser
-    ? ownerMenuGroups.flatMap(group => group.items.map(item => item.id))
-    : isBuyerUser ? buyerMenuItems.map(item => item.id)
-    : menuGroups.flatMap(group => group.items.map(item => item.id))).join(',');
-  const defaultTab = isOwnerUser ? 'owner-overview' : isBuyerUser ? 'overview' : 'agent-overview';
-  useEffect(() => {
-    const permitted = allowedTabKey.split(',');
-    setActiveTab(current => tabQuery && permitted.includes(tabQuery)
-      ? tabQuery : permitted.includes(current) ? current : defaultTab);
-  }, [tabQuery, allowedTabKey, defaultTab, user?.id]);
-
   return (
     <div className="min-h-screen bg-page-bg flex flex-col">
       <Navbar />
 
-      <main className={`flex-1 w-full mx-auto px-4 sm:px-6 lg:px-8 pt-20 pb-16 ${isAgentUser ? 'max-w-[1560px]' : 'container max-w-7xl'}`}>
+      <main className="flex-1 container max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-20 pb-16">
+        {/* THANH CHUYỂN NHANH VAI TRÒ ĐỂ KIỂM TRA PHÂN QUYỀN TRỰC TIẾP */}
+        <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-white border border-slate-200/80 shadow-xs">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="text-xs font-bold text-slate-500">Chế độ xem vai trò:</span>
+            <div className="inline-flex rounded-xl bg-slate-100 p-1 gap-1">
+              <button
+                type="button"
+                onClick={() => handleSwitchDemoRole('buyer')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+                  isBuyerUser
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+                }`}
+              >
+                <span>👤 Khách hàng (Buyer)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSwitchDemoRole('owner')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+                  isOwnerUser
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+                }`}
+              >
+                <span>🏠 Chủ nhà (Owner)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSwitchDemoRole('agent')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+                  isAgentUser
+                    ? 'bg-orange-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+                }`}
+              >
+                <span>💼 Môi giới (Agent)</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="text-[11px] font-semibold text-slate-400">
+            {isBuyerUser && '✓ Đang hiển thị 7 chức năng dành riêng cho Khách hàng'}
+            {isOwnerUser && '✓ Đang hiển thị giao diện dành riêng cho Chủ nhà BĐS'}
+            {isAgentUser && '✓ Đang hiển thị giao diện dành riêng cho CTV / Môi giới'}
+          </div>
+        </div>
+
         {/* User Profile Header Banner */}
-        <div className={`rounded-2xl border border-border bg-white shadow-sm mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${isAgentUser ? 'p-4 sm:p-5 border-t-4 border-t-orange-500' : 'p-6 sm:p-8'}`}>
+        <div className="rounded-3xl border border-border bg-white p-6 sm:p-8 shadow-sm mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
           <div className="flex items-center gap-4">
             <img
               src={
@@ -761,10 +868,10 @@ function DashboardContent() {
         </div>
 
         {/* Dashboard Grid: Grouped Sidebar Menu (Left) | Main Panel Content (Right) */}
-        <div className={`grid grid-cols-1 gap-5 ${isAgentUser ? 'lg:grid-cols-[240px_minmax(0,1fr)]' : 'lg:grid-cols-4'}`}>
+        <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
 
           {/* Left Menu Categorized Tabs */}
-          <div className={isAgentUser ? "space-y-6 rounded-2xl bg-[#1b2844] p-3 lg:sticky lg:top-24 lg:self-start" : "space-y-4"}>
+          <div className="space-y-4">
             {isOwnerUser ? (
               // GIAO DIỆN MENU DÀNH RIÊNG CHO CHỦ NHÀ (11 CHỨC NĂNG CHUẨN MOCKUP)
               <div className="rounded-3xl border border-slate-200/90 bg-white p-3 shadow-xs space-y-2">
@@ -970,14 +1077,14 @@ function DashboardContent() {
                           onClick={() => handleSelectTab(item.id)}
                           className={`group relative flex w-full items-center justify-between rounded-2xl p-3.5 text-xs font-bold transition-all ${
                             isActive
-                              ? 'bg-orange-500 text-white shadow-md'
-                              : 'bg-transparent text-slate-200 hover:bg-white/10 border border-transparent'
+                              ? 'bg-primary text-white shadow-md'
+                              : 'bg-white text-text-secondary hover:bg-slate-50 border border-border'
                           }`}
                         >
                           <div className="flex items-center gap-3">
                             <Icon
                               className={`h-4 w-4 transition-colors ${
-                                isActive ? 'text-white' : 'text-slate-400 group-hover:text-white'
+                                isActive ? 'text-accent' : 'text-text-muted group-hover:text-primary'
                               }`}
                             />
                             <span>{item.label}</span>
@@ -1014,9 +1121,7 @@ function DashboardContent() {
           </div>
 
           {/* Right Main Content */}
-          <div className={`min-w-0 space-y-6 ${isAgentUser ? '' : 'lg:col-span-3'}`}>
-
-            {activeTab === 'agent-overview' && isAgentUser && <AgentOverviewDemo onNavigate={handleSelectTab} />}
+          <div className="lg:col-span-3 space-y-6">
 
             {/* Quick Metrics Cards: CHỈ hiển thị khi ở tab Quản lý tin đăng và KHÔNG dành cho khách mua */}
             {activeTab === 'listings' && !isBuyerUser && (
