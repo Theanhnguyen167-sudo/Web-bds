@@ -19,6 +19,7 @@ export const CODE_REGEX = {
  * Format số hoặc chuỗi thành mã 5 chữ số
  */
 export function formatCode(prefix: 'BDS' | 'MG' | 'CN' | 'HD', numOrStr: string | number): string {
+  if (prefix === 'BDS') return formatBdsCode(numOrStr);
   if (typeof numOrStr === 'string' && CODE_REGEX.ANY.test(numOrStr.trim())) {
     return numOrStr.trim().toUpperCase();
   }
@@ -43,7 +44,9 @@ export function formatCode(prefix: 'BDS' | 'MG' | 'CN' | 'HD', numOrStr: string 
 }
 
 export function formatBdsCode(numOrStr: string | number): string {
-  return formatCode('BDS', numOrStr);
+  const text = String(numOrStr).trim();
+  if (CODE_REGEX.BDS.test(text)) return text.toUpperCase();
+  return /^\d{1,5}$/.test(text) ? 'BDS-' + text.padStart(5, '0') : '';
 }
 
 export function formatMgCode(numOrStr: string | number): string {
@@ -89,17 +92,19 @@ export function getListingIdentifier(listing: {
   id?: string;
   listing_code?: string | null;
   code?: string | null;
-}, defaultIndex?: number): string {
-  if (listing?.listing_code && CODE_REGEX.BDS.test(listing.listing_code)) {
-    return listing.listing_code.toUpperCase();
+  propertyCode?: string | null;
+}): string {
+  for (const value of [listing.listing_code, listing.code, listing.propertyCode]) {
+    if (value && CODE_REGEX.BDS.test(value)) return value.toUpperCase();
   }
-  if (listing?.code && CODE_REGEX.BDS.test(listing.code)) {
-    return listing.code.toUpperCase();
-  }
-  if (defaultIndex !== undefined && defaultIndex >= 0) {
-    return formatBdsCode(125 + defaultIndex);
-  }
-  return formatBdsCode(listing?.id || '1');
+  return '';
+}
+
+export function isPublicListing(item: { status?: string; expiresAt?: string | null }) {
+  return item.status === 'active' && (!item.expiresAt ||
+    (/^\d{4}-\d{2}-\d{2}$/.test(item.expiresAt)
+      ? Date.parse(item.expiresAt + 'T23:59:59.999+07:00')
+      : Date.parse(item.expiresAt)) >= Date.now());
 }
 
 /**

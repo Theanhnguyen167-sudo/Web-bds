@@ -1,5 +1,5 @@
 import { ListingItem } from '@/lib/mock-data';
-import { extractIdentificationCode, getListingIdentifier } from '@/lib/identification';
+import { isPublicListing, extractIdentificationCode, getListingIdentifier } from '@/lib/identification';
 import { HANOI_METRO_STATIONS } from '@/lib/leaflet/hanoi-data';
 
 export interface SearchFilters {
@@ -128,6 +128,12 @@ export function filterListings(
   listings: ListingItem[],
   filters: SearchFilters
 ): ListingItem[] {
+  const term = filters.keyword.trim();
+  const parsed = extractIdentificationCode(term);
+  if (parsed.type === 'BDS') {
+    return listings.filter(item => isPublicListing(item) && getListingIdentifier(item) === parsed.code);
+  }
+  if (/^BDS[-\s]/i.test(term)) return [];
   const nowTime = Date.now();
 
   return listings.filter((listing) => {
@@ -157,15 +163,8 @@ export function filterListings(
     if (filters.keyword.trim()) {
       const rawKw = filters.keyword.trim();
       const kw = rawKw.toLowerCase();
-      const parsedCode = extractIdentificationCode(rawKw);
-      const itemCode = getListingIdentifier(listing).toLowerCase();
 
-      // Nếu nhập mã BDS-XXXXX: mở đúng căn nhà được phép công bố
-      if (parsedCode.type === 'BDS' && parsedCode.code) {
-        const statusStr = String(listing.status || 'active');
-        const isPublished = statusStr !== 'sold';
-        return isPublished && itemCode === parsedCode.code.toLowerCase();
-      }
+      const itemCode = getListingIdentifier(listing).toLowerCase();
 
       const match =
         itemCode.includes(kw) ||

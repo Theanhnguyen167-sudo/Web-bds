@@ -60,7 +60,7 @@ export function SearchContent({
   // ── FILTER STATE ──
   const [filters, setFilters] = useState<SearchFilters>(() => {
     return {
-      keyword: searchParams.get('q') || searchParams.get('search') || initialKeyword,
+      keyword: searchParams.get('q') || searchParams.get('keyword') || searchParams.get('search') || initialKeyword,
       categoryKeyword: categoryKeyword || '',
       type: searchParams.get('type') || initialType || 'all',
       listingType: (searchParams.get('purpose') as any) || initialPurpose || 'sale',
@@ -140,7 +140,7 @@ export function SearchContent({
 
     // 1. Kiểm tra trong danh sách context hiện có
     const foundInContext = listings.find((l) => l.id === selectedListingId);
-    if (foundInContext) {
+    if (foundInContext && foundInContext.status === 'active') {
       setSelectedListing(foundInContext);
       setSelectedListingError(null);
       setIsLoadingSelected(false);
@@ -238,6 +238,7 @@ export function SearchContent({
   const filteredListings = useMemo(() => {
     let filtered = filterListings(listings, filters);
     // Nếu có selectedListing nhưng bị bộ lọc vô tình loại trừ, tự động đưa lên đầu
+    if (/^BDS[-\s]?\d|^BDS-/i.test(filters.keyword.trim())) return filtered;
     if (selectedListing && !filtered.some((l) => l.id === selectedListing.id)) {
       filtered = [selectedListing, ...filtered];
     }

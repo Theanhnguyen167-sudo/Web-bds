@@ -35,7 +35,7 @@ export async function GET(req: Request) {
       );
     }
     const { searchParams } = new URL(req.url);
-    const status = searchParams.get('status') || 'all';
+    const status = searchParams.has('code') ? 'active' : searchParams.get('status') || 'all';
     const author = searchParams.get('author');
     const code = searchParams.get('code');
 
@@ -44,8 +44,9 @@ export async function GET(req: Request) {
       .select('*, users!user_id(full_name, avatar_url, phone)')
       .order('created_at', { ascending: false });
 
-    if (code) {
+    if (code !== null) {
       // Tìm theo mã định danh căn nhà BDS-XXXXX (chỉ hiển thị căn được phép công bố)
+      if (!/^BDS-\d{5}$/i.test(code)) return NextResponse.json({ success: true, data: [] });
       query = query.ilike('listing_code', code);
     }
 
@@ -98,6 +99,7 @@ export async function GET(req: Request) {
         .from('listings')
         .select('*')
         .order('created_at', { ascending: false });
+      if (code) fallbackQuery.ilike('listing_code', code);
       if (status !== 'all') fallbackQuery.eq('status', status);
       const { data: fallbackData } = await fallbackQuery;
 

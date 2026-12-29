@@ -231,6 +231,7 @@ export default function SearchMap({
 
         // Hover events
         marker.on('mouseover', () => {
+          if (!window.matchMedia('(hover: hover)').matches) return
           onMarkerHover?.(listing.id)
           const point = map.latLngToContainerPoint(marker.getLatLng())
           setPopupPosition({ x: point.x, y: point.y })
@@ -241,6 +242,7 @@ export default function SearchMap({
         })
 
         marker.on('mouseout', () => {
+          if (!window.matchMedia('(hover: hover)').matches) return
           onMarkerHover?.(null)
           setActivePopupId(current => current === listing.id ? null : current)
           setPopupListing(current => current?.id === listing.id ? null : current)
@@ -250,6 +252,10 @@ export default function SearchMap({
 
         // Click selects the listing and moves the map center without changing zoom.
         marker.on('click', () => {
+          const point = map.latLngToContainerPoint(marker.getLatLng())
+          setPopupPosition({ x: point.x, y: point.y })
+          setPopupListing(listing)
+          setActivePopupId(listing.id)
           onMarkerClick?.(listing.id)
           map.panTo(marker.getLatLng(), { animate: false })
           
@@ -437,10 +443,7 @@ export default function SearchMap({
     if (!selectedListingId || !mapInstanceRef.current) return
     const listing = listings.find(l => l.id === selectedListingId)
     if (listing) {
-      mapInstanceRef.current.flyTo([listing.lat, listing.lng], 16, {
-        duration: 0.8,
-        easeLinearity: 0.5,
-      })
+      mapInstanceRef.current.panTo([listing.lat, listing.lng], { animate: false })
     }
   }, [selectedListingId, listings])
 
@@ -1038,14 +1041,6 @@ export default function SearchMap({
       <AnimatePresence>
         {popupListing && activePopupId && (
           <div className="sm:hidden fixed inset-x-0 bottom-0 z-[600] flex flex-col justify-end pointer-events-none">
-            {/* Backdrop */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => closePopup()}
-              className="fixed inset-0 bg-black/40 backdrop-blur-xs pointer-events-auto"
-            />
 
             {/* Bottom Sheet Card */}
             <motion.div
@@ -1053,7 +1048,8 @@ export default function SearchMap({
               animate={{ y: 0 }}
               exit={{ y: '100%' }}
               transition={{ type: 'spring', damping: 28, stiffness: 300 }}
-              className="relative w-full bg-white dark:bg-slate-900 rounded-t-3xl shadow-2xl border-t border-slate-200 dark:border-slate-800 p-3 pb-4 pointer-events-auto max-h-[42dvh] overflow-y-auto touch-manipulation"
+              style={{ paddingBottom: 'max(12px, env(safe-area-inset-bottom))' }}
+              className="relative w-full bg-white dark:bg-slate-900 rounded-t-3xl shadow-2xl border-t border-slate-200 dark:border-slate-800 p-3 pointer-events-auto max-h-[42dvh] overflow-y-auto touch-manipulation"
             >
               {/* Drag Handle Bar */}
               <div className="w-12 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-3" />
@@ -1065,7 +1061,7 @@ export default function SearchMap({
                 </span>
                 <button
                   onClick={() => closePopup()}
-                  className="p-1 rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 bg-slate-100 dark:bg-slate-800"
+                  className="min-w-11 min-h-11 flex items-center justify-center rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 bg-slate-100 dark:bg-slate-800"
                   aria-label="Đóng"
                 >
                   <X size={16} />
@@ -1075,7 +1071,7 @@ export default function SearchMap({
               {/* Content Grid */}
               <div className="flex gap-3 pt-3">
                 {/* Thumbnail */}
-                <div className="relative w-28 h-24 rounded-2xl overflow-hidden shrink-0 bg-slate-100 dark:bg-slate-800 shadow-sm">
+                <div className="relative w-20 h-20 rounded-2xl overflow-hidden shrink-0 bg-slate-100 dark:bg-slate-800 shadow-sm">
                   <PropertyImage
                     src={popupListing.images?.[0]}
                     alt={popupListing.title}
@@ -1116,7 +1112,7 @@ export default function SearchMap({
               </div>
 
               {/* Action Buttons */}
-              <div className="grid grid-cols-2 gap-2 mt-4 pt-2">
+              <div className="grid grid-cols-2 gap-2 mt-2 pt-2 [&>*]:min-h-11">
                 <button
                   type="button"
                   onClick={() => closePopup()}

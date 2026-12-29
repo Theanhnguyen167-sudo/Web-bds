@@ -1,3 +1,4 @@
+import { getListingIdentifier } from '@/lib/identification';
 /**
  * 🏛️ HANOI REALTY - SHARED LISTING SERVICE (SINGLE SOURCE OF TRUTH)
  * ==============================================================================
@@ -150,6 +151,7 @@ export function getLocalListings(): ListingItem[] {
               images: normalizeListingImages(item.images),
             })),
           ];
+          assignLocalCodes(synchronized);
           saveLocalListings(synchronized);
           localStorage.setItem(STORAGE_KEY_LISTINGS_VERSION, LISTINGS_DATA_VERSION);
           return synchronized;
@@ -161,6 +163,7 @@ export function getLocalListings(): ListingItem[] {
           if (matchedSeed) {
             return {
               ...item,
+              listing_code: getListingIdentifier(item) || matchedSeed.listing_code,
               images: matchedSeed.images,
               type: matchedSeed.type,
               propertyType: matchedSeed.propertyType,
@@ -171,6 +174,7 @@ export function getLocalListings(): ListingItem[] {
             images: normalizeListingImages(item.images),
           };
         });
+        if (assignLocalCodes(refreshed)) saveLocalListings(refreshed);
         return refreshed;
       }
     }
@@ -319,6 +323,7 @@ export async function createListingRecord(
 
   // 3. Ghi vào LocalStorage (Single Source of Truth)
   const currentList = getLocalListings();
+  assignLocalCodes([...currentList, newListing]);
   const updatedList = [newListing, ...currentList.filter((l) => l.id !== newId)];
   saveLocalListings(updatedList);
 
@@ -347,8 +352,9 @@ export async function createListingRecord(
       if (json.success && json.data?.id) {
         // Cập nhật lại ID từ Supabase nếu sinh UUID
         const remoteId = json.data.id;
+        newListing.listing_code = getListingIdentifier(json.data) || newListing.listing_code;
         const syncedList = getLocalListings().map((l) =>
-          l.id === newId ? { ...l, id: remoteId } : l
+          l.id === newId ? { ...l, id: remoteId, listing_code: newListing.listing_code } : l
         );
         newListing.id = remoteId;
         saveLocalListings(syncedList);
@@ -763,3 +769,18 @@ export function toggleFeaturedListingRecord(listingId: string, isFeatured: boole
 }
 
 
+
+function assignLocalCodes(items: ListingItem[]) {
+  const used = new Set(items.map(item => getListingIdentifier(item)));
+  const pending = items.filter(item => !getListingIdentifier(item));
+  if (!pending.length) return false;
+  let next = 99999;
+  let changed = false;
+  for (const item of pending) {
+    while (next > 11 && used.has('BDS-' + next)) next--;
+    if (next <= 11) throw new Error('Listing code space exhausted');
+    item.listing_code = 'BDS-' + next--;
+    changed = true;
+  }
+  return changed;
+}

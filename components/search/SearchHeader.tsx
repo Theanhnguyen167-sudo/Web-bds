@@ -60,6 +60,13 @@ export const SearchHeader: React.FC<SearchHeaderProps> = ({
   // Clean Async Pattern: Abort previous pending fetch on keystroke
   useEffect(() => {
     const trimmed = searchTerm.trim();
+    if (/^BDS[-\s]?\d|^BDS-/i.test(trimmed)) {
+      abortControllerRef.current?.abort();
+      setSuggestions([]);
+      setShowDropdown(false);
+      setIsSearching(false);
+      return;
+    }
     if (!trimmed || trimmed.length < 2) {
       setSuggestions([]);
       setIsSearching(false);

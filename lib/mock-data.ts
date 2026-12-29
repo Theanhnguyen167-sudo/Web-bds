@@ -80,6 +80,7 @@ export interface ListingItem {
 export const mockListings: ListingItem[] = [
   {
     id: "1",
+    listing_code: "BDS-00001",
     ownerId: "u1",
     createdBy: "u1",
     title: "Nhà phố Đống Đa 5 tầng, mặt tiền 6m, gần Văn Miếu",
@@ -112,6 +113,7 @@ export const mockListings: ListingItem[] = [
   },
   {
     id: "2",
+    listing_code: "BDS-00002",
     ownerId: "u2",
     createdBy: "u2",
     title: "Căn hộ cao cấp Masteri West Heights Tây Mỗ, 2PN view hồ công viên",
@@ -145,6 +147,7 @@ export const mockListings: ListingItem[] = [
   },
   {
     id: "3",
+    listing_code: "BDS-00003",
     ownerId: "u3",
     createdBy: "u3",
     title: "Biệt thự song lập Tây Hồ view Hồ Tây thoáng mát, 180m2 sân vườn",
@@ -177,6 +180,7 @@ export const mockListings: ListingItem[] = [
   },
   {
     id: "4",
+    listing_code: "BDS-00004",
     ownerId: "u1",
     createdBy: "u1",
     title: "Nhà mặt phố Cầu Giấy kinh doanh sầm uất, 8 tầng thang máy",
@@ -209,6 +213,7 @@ export const mockListings: ListingItem[] = [
   },
   {
     id: "5",
+    listing_code: "BDS-00005",
     ownerId: "u2",
     createdBy: "u2",
     title: "Đất thổ cư Hoàn Kiếm phố cổ, mặt tiền 5m kinh doanh khách sạn/homestay",
@@ -240,6 +245,7 @@ export const mockListings: ListingItem[] = [
   },
   {
     id: "6",
+    listing_code: "BDS-00006",
     ownerId: "u3",
     createdBy: "u3",
     title: "Biệt thự ven sông Vinhomes Riverside Long Biên, 300m2 đơn lập VIP",
@@ -272,6 +278,7 @@ export const mockListings: ListingItem[] = [
   },
   {
     id: "7",
+    listing_code: "BDS-00007",
     ownerId: "u4",
     createdBy: "u4",
     title: "Căn hộ Vinhomes Metropolis Liễu Giai Ba Đình, 3PN full kính tràn viền",
@@ -304,6 +311,7 @@ export const mockListings: ListingItem[] = [
   },
   {
     id: "8",
+    listing_code: "BDS-00008",
     ownerId: "u1",
     createdBy: "u1",
     title: "Nhà liền kề Thanh Xuân gần ngã tư sở, ngõ ô tô tránh đỗ ngày đêm",
@@ -336,6 +344,7 @@ export const mockListings: ListingItem[] = [
   },
   {
     id: "9",
+    listing_code: "BDS-00009",
     title: "Đất đấu giá Hai Bà Trưng sát công viên Thống Nhất, sổ đỏ phân lô",
     price: 11500000000,
     pricePerM2: 143750000,
@@ -366,6 +375,7 @@ export const mockListings: ListingItem[] = [
   },
   {
     id: "10",
+    listing_code: "BDS-00010",
     ownerId: "u2",
     createdBy: "u2",
     title: "Penthouse Duplex Sunshine Crystal Tây Hồ view trọn Sông Hồng",
@@ -399,6 +409,7 @@ export const mockListings: ListingItem[] = [
   },
   {
     id: "11",
+    listing_code: "BDS-00011",
     ownerId: "u4",
     createdBy: "u4",
     title: "Cho thuê căn hộ dịch vụ cao cấp Ba Đình full nội thất chuẩn 5 sao",

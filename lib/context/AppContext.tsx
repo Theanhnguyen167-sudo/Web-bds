@@ -584,6 +584,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
             return {
               id: row.id,
+              listing_code: row.listing_code,
+              code: row.code,
+              propertyCode: row.property_code,
+              expiresAt: row.expires_at,
               title: row.title,
               price,
               pricePerM2,

@@ -66,6 +66,7 @@ export function CodeBadge({
     }
   };
 
+  if (!code) return null;
   return (
     <span
       className={`inline-flex items-center gap-1.5 border rounded-lg font-mono font-bold tracking-tight select-all transition-all ${

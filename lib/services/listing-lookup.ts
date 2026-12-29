@@ -1,3 +1,4 @@
+import { isPublicListing } from '@/lib/identification';
 import { createClient } from '@supabase/supabase-js';
 import { mockListings, ListingItem } from '@/lib/mock-data';
 import { parseLocationCoordinates } from '@/lib/utils';
@@ -83,7 +84,10 @@ export function mapSupabaseListingToItem(row: any): ListingItem {
     direction: row.direction || 'Đông Nam',
     description: autoDescription,
     purpose,
-    propertyCode: row.listing_code || row.property_code || `BDS-${row.id.toString().slice(0, 5).toUpperCase()}`,
+    listing_code: row.listing_code,
+    code: row.code,
+    expiresAt: row.expires_at,
+    propertyCode: row.listing_code || row.property_code,
     verificationStatus: row.verification_status || (row.is_verified ? 'verified' : undefined),
     userId: row.user_id,
     authorName: row.users?.full_name || row.author_name || undefined,
@@ -153,11 +157,13 @@ export async function getListingBySlugOrIdServer(
       const { data: row } = await supabase
         .from('listings')
         .select('*, users!user_id(full_name, avatar_url, phone)')
+        .eq('status', 'active')
         .eq('id', cleanKey)
         .maybeSingle();
 
       if (row) {
-        return mapSupabaseListingToItem(row);
+        const listing = mapSupabaseListingToItem(row);
+        return isPublicListing(listing) ? listing : null;
       }
     } catch (err) {
       console.warn('Lỗi query listing theo UUID:', err);
@@ -170,7 +176,7 @@ export async function getListingBySlugOrIdServer(
   if (dbListings.length > 0) {
     // A. Kiểm tra theo ID
     const foundById = dbListings.find((l) => l.id === cleanKey);
-    if (foundById) return foundById;
+    if (foundById) return isPublicListing(foundById) ? foundById : null;
 
     // B. Kiểm tra theo Slug
     const foundBySlug = findListingBySlug(
@@ -180,12 +186,12 @@ export async function getListingBySlugOrIdServer(
       dbListings,
       options?.transactionType
     );
-    if (foundBySlug) return foundBySlug;
+    if (foundBySlug) return isPublicListing(foundBySlug) ? foundBySlug : null;
   }
 
   // 3. Fallback: Kiểm tra trong mockListings
   const mockFoundById = mockListings.find((m) => m.id === cleanKey);
-  if (mockFoundById) return mockFoundById;
+  if (mockFoundById) return isPublicListing(mockFoundById) ? mockFoundById : null;
 
   const mockFoundBySlug = findListingBySlug(
     cleanKey,
@@ -194,7 +200,7 @@ export async function getListingBySlugOrIdServer(
     mockListings,
     options?.transactionType
   );
-  if (mockFoundBySlug) return mockFoundBySlug;
+  if (mockFoundBySlug) return isPublicListing(mockFoundBySlug) ? mockFoundBySlug : null;
 
   return null;
 }

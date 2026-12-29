@@ -345,7 +345,7 @@ export default function ListingDetailClient({ listingId, initialListing }: Listi
     );
   }
 
-  if (!rawListing) {
+  if (!rawListing || rawListing.status !== 'active') {
     return (
       <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col font-sans">
         <Navbar />
@@ -377,7 +377,8 @@ export default function ListingDetailClient({ listingId, initialListing }: Listi
   }
 
   const listing: ListingItem = {
-    id: rawListing?.id || listingId,
+    id: rawListing.id,
+    listing_code: getListingIdentifier(rawListing),
     title: rawListing?.title || 'Bất động sản Hà Nội',
     price: typeof rawListing?.price === 'number' && !isNaN(rawListing.price) ? rawListing.price : 8500000000,
     area: typeof rawListing?.area === 'number' && !isNaN(rawListing.area) ? rawListing.area : 75,
