@@ -60,6 +60,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
   ];
 
   const handleLogout = () => {
+    void import('@/lib/firebase/auth').then(({ signOutFirebase }) => signOutFirebase());
     setUser(null);
     addToast('Đã đăng xuất khỏi tài khoản Quản trị', 'info');
     router.push('/login');

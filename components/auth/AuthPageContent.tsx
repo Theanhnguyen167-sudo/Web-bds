@@ -6,14 +6,13 @@ import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useApp } from '@/lib/context/AppContext';
 import { mockUser } from '@/lib/mock-data';
+import { auth, googleProvider } from '@/lib/firebase/config';
+import { readProfile } from '@/lib/firebase/request';
 import {
-  signInWithEmail,
-  signUpWithEmail,
-  signInWithGoogle,
-  signInWithFacebook,
-  signInWithApple,
-} from '@/lib/supabase/queries/auth';
-import { signInWithGoogleFirebase } from '@/lib/firebase/auth';
+  createUserWithEmailAndPassword, signInWithEmailAndPassword, signInWithPopup,
+  sendPasswordResetEmail, FacebookAuthProvider, OAuthProvider, sendEmailVerification,
+  RecaptchaVerifier, signInWithPhoneNumber, type User,
+} from 'firebase/auth';
 import {
   Mail,
   Lock,
@@ -130,7 +129,7 @@ export default function AuthPageContent({
 
   const redirectTarget = searchParams?.get('redirect');
   const navigateAfterAuth = (defaultRoute: string) => {
-    if (redirectTarget) {
+    if (redirectTarget?.startsWith('/') && !redirectTarget.startsWith('//') && !redirectTarget.includes('\\')) {
       router.push(redirectTarget);
     } else {
       router.push(defaultRoute);
@@ -224,267 +223,88 @@ export default function AuthPageContent({
     }
 
     setLoading(true);
-    const meta = REGISTRATION_ROLES[registerRole];
-
     try {
-      const extraMetadata: Record<string, any> = {
-        role: registerRole,
-        phone: phoneNumber.trim(),
-      };
-
-      if (registerRole === 'buyer') {
-        extraMetadata.buyerInterest = buyerInterest;
-      } else if (registerRole === 'owner') {
-        extraMetadata.ownerPropertyType = ownerPropertyType;
-        extraMetadata.ownerPurpose = ownerPurpose;
-      } else if (registerRole === 'agent') {
-        extraMetadata.agentDistrict = agentDistrict;
-        extraMetadata.agentType = agentType;
-      }
-
-      // 1. Đăng ký tài khoản trong Supabase Auth (Lưu role vào auth user_metadata)
-      const res = await signUpWithEmail(
-        email.trim(),
-        password,
-        fullName.trim(),
-        registerRole,
-        phoneNumber.trim(),
-        extraMetadata
-      );
-
-      const userId = res?.data?.user?.id || `user_${Date.now()}`;
-
-      // 2. Lưu trữ và đồng bộ vai trò vào bảng users trong Supabase
-      try {
-        await fetch('/api/sync-user', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            id: userId,
-            email: email.trim(),
-            full_name: fullName.trim(),
-            phone: phoneNumber.trim(),
-            role: registerRole,
-          }),
-        });
-      } catch (syncErr) {
-        console.warn('Sync user route warning:', syncErr);
-      }
-
-      // 3. Cập nhật phiên đăng nhập Client
-      setUser({
-        ...mockUser,
-        id: userId,
-        name: fullName.trim(),
-        email: email.trim(),
-        phone: phoneNumber.trim(),
-        role: registerRole,
-        package: 'Free',
-        agentCode: registerRole === 'agent' ? 'MG-00102' : undefined,
-        ownerCode: registerRole === 'owner' ? 'CN-00086' : undefined,
-      });
-
-      addToast(`🎉 Đăng ký thành công! Chào mừng ${fullName} gia nhập HaNoi Realty (${meta.badge})`, 'success');
-      navigateAfterAuth(meta.targetRoute);
-    } catch (err: any) {
-      addToast(err?.message || 'Không thể tạo tài khoản, vui lòng thử lại!', 'error');
+      const result = await createUserWithEmailAndPassword(auth, email.trim(), password);
+      await sendEmailVerification(result.user).catch(() => addToast('Chưa gửi được email xác minh.', 'warning'));
+      await finishLogin(result.user);
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : 'Đăng ký thất bại.', 'error');
     } finally {
       setLoading(false);
     }
   };
 
-  // ============================================================================
-  // XỬ LÝ ĐĂNG NHẬP (KHÔNG CẦN CHỌN ROLE - TỰ ĐỘNG NHẬN DIỆN VAI TRÒ TỪ SUPABASE)
-  // ============================================================================
+  const finishLogin = async (identity: User) => {
+    try {
+      const profile = await readProfile(identity, {
+        role: mode === 'register' ? registerRole : 'buyer',
+        full_name: fullName.trim() || undefined,
+        phone: phoneNumber.trim() || undefined,
+      });
+      if (auth.currentUser?.uid !== identity.uid) return;
+      setUser(profile);
+      addToast(`Xin chào ${profile.name} (${getRoleBadgeTitle(profile.role)})`, 'success');
+      navigateAfterAuth(getRouteForRole(profile.role));
+    } catch (error) {
+      await auth.signOut();
+      throw error;
+    }
+  };
+
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-
-    if (authMethod === 'email') {
-      if (!email.trim() || !password) {
-        addToast('Vui lòng nhập email và mật khẩu!', 'warning');
-        return;
-      }
-
-      setLoading(true);
-
-      try {
-        // 1. Xác thực tài khoản với Supabase Auth
-        const res = await signInWithEmail(email.trim(), password);
-
-        if (res?.error && !res?.data?.user) {
-          throw new Error(res.error.message || 'Email hoặc mật khẩu không chính xác!');
-        }
-
-        const authUser = res?.data?.user;
-        const authMeta = authUser?.user_metadata || {};
-
-        let userRole = authMeta.role || '';
-        let userName = authMeta.full_name || authMeta.name || email.split('@')[0];
-        let userPhone = authMeta.phone || phoneNumber || '';
-
-        // 2. Tra cứu vai trò tài khoản đã lưu trong Supabase Database
+    setLoading(true);
+    try {
+      if (authMethod === 'email') {
+        const result = await signInWithEmailAndPassword(auth, email.trim(), password);
+        await finishLogin(result.user);
+      } else {
+        const number = phoneNumber.replace(/\s/g, '').replace(/^0/, '+84');
+        const captcha = new RecaptchaVerifier(auth, 'phone-verification', { size: 'invisible' });
         try {
-          const syncRes = await fetch(`/api/sync-user?email=${encodeURIComponent(email.trim())}`);
-          const syncJson = await syncRes.json();
-          if (syncJson?.success && syncJson?.data) {
-            const dbData = syncJson.data;
-            userRole = dbData.businessRole || dbData.notification_preferences?.business_role || dbData.role || userRole;
-            userName = dbData.full_name || userName;
-            userPhone = dbData.phone || userPhone;
-          }
-        } catch (dbErr) {
-          console.warn('Tra cứu vai trò từ DB dự phòng:', dbErr);
+          const confirmation = await signInWithPhoneNumber(auth, number, captcha);
+          const code = window.prompt('Nhập mã xác nhận Firebase gửi tới điện thoại');
+          if (code) await finishLogin((await confirmation.confirm(code.trim())).user);
+        } finally {
+          captcha.clear();
         }
-
-        // Nếu chưa có vai trò cụ thể, nhận diện an toàn
-        if (!userRole) {
-          userRole = email.trim().toLowerCase() === 'admin@hanoirealty.vn' ? 'admin' : 'buyer';
-        }
-
-        // 3. Cập nhật Session AppContext
-        setUser({
-          ...mockUser,
-          id: authUser?.id || `user_${Date.now()}`,
-          name: userName,
-          email: email.trim(),
-          phone: userPhone,
-          role: userRole,
-          package: userRole === 'admin' ? 'Agency' : 'Free',
-          agentCode: userRole === 'agent' ? 'MG-00102' : undefined,
-          ownerCode: userRole === 'owner' ? 'CN-00086' : undefined,
-        });
-
-        const targetRoute = getRouteForRole(userRole);
-        const roleTitle = getRoleBadgeTitle(userRole);
-
-        addToast(`👋 Đăng nhập thành công! Chào mừng ${userName} (${roleTitle})`, 'success');
-        navigateAfterAuth(targetRoute);
-      } catch (err: any) {
-        addToast(err?.message || 'Đăng nhập không thành công, vui lòng kiểm tra lại!', 'error');
-      } finally {
-        setLoading(false);
       }
-    } else {
-      // Đăng nhập bằng số điện thoại
-      if (!phoneNumber || phoneNumber.trim().length < 9) {
-        addToast('Vui lòng nhập số điện thoại hợp lệ (10 số)!', 'warning');
-        return;
-      }
-
-      setLoading(true);
-
-      setTimeout(() => {
-        setUser({
-          ...mockUser,
-          id: 'phone_' + Date.now(),
-          name: `Thành viên (${phoneNumber.slice(-4)})`,
-          phone: phoneNumber.trim(),
-          role: 'buyer',
-          package: 'Free',
-          agentCode: undefined,
-          ownerCode: undefined,
-        });
-        addToast(`🎉 Đăng nhập thành công với số ${phoneNumber}!`, 'success');
-        setLoading(false);
-        navigateAfterAuth('/search');
-      }, 400);
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : 'Đăng nhập thất bại.', 'error');
+    } finally {
+      setLoading(false);
     }
   };
 
-  // Đăng nhập mạng xã hội (Google)
-  const handleGoogleLogin = async () => {
+  const socialLogin = async (provider: OAuthProvider | FacebookAuthProvider) => {
+    setLoading(true);
     try {
-      addToast('Đang kết nối Google...', 'info');
-      const { user: fbUser, error } = await signInWithGoogleFirebase();
-
-      if (error) {
-        if ((error as any).code === 'auth/popup-closed-by-user') {
-          addToast('Bạn đã đóng cửa sổ đăng nhập Google', 'info');
-          return;
-        }
-        const sbRes = await signInWithGoogle();
-        if (sbRes?.error) {
-          addToast(`Lỗi đăng nhập Google: ${error.message}`, 'error');
-        }
-        return;
-      }
-
-      if (fbUser) {
-        const userEmail = fbUser.email || '';
-        let detectedRole = 'buyer';
-        let detectedName = fbUser.displayName || userEmail.split('@')[0] || 'Khách hàng Google';
-
-        // Tra cứu vai trò từ Supabase Database nếu đã từng đăng ký trước đó
-        if (userEmail) {
-          try {
-            const syncRes = await fetch(`/api/sync-user?email=${encodeURIComponent(userEmail)}`);
-            const syncJson = await syncRes.json();
-            if (syncJson?.success && syncJson?.data) {
-              detectedRole = syncJson.data.businessRole || syncJson.data.role || detectedRole;
-              detectedName = syncJson.data.full_name || detectedName;
-            } else {
-              // Lưu tài khoản mới nếu chưa có
-              await fetch('/api/sync-user', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  id: fbUser.uid,
-                  email: userEmail,
-                  full_name: detectedName,
-                  avatar_url: fbUser.photoURL || null,
-                  role: mode === 'register' ? registerRole : 'buyer',
-                }),
-              });
-              if (mode === 'register') detectedRole = registerRole;
-            }
-          } catch (syncErr) {
-            console.warn('Sync google user error:', syncErr);
-          }
-        }
-
-        setUser({
-          ...mockUser,
-          id: fbUser.uid,
-          name: detectedName,
-          email: userEmail,
-          avatar: fbUser.photoURL || mockUser.avatar,
-          role: detectedRole,
-          package: detectedRole === 'admin' ? 'Agency' : 'Free',
-          agentCode: detectedRole === 'agent' ? 'MG-00102' : undefined,
-          ownerCode: detectedRole === 'owner' ? 'CN-00086' : undefined,
-        });
-
-        const targetRoute = getRouteForRole(detectedRole);
-        addToast(`🎉 Đăng nhập Google thành công! Xin chào ${detectedName}`, 'success');
-        navigateAfterAuth(targetRoute);
-      }
-    } catch (err: any) {
-      addToast(`Không thể kết nối Google: ${err?.message || 'Vui lòng thử lại'}`, 'error');
+      await finishLogin((await signInWithPopup(auth, provider)).user);
+    } catch (error) {
+      addToast(error instanceof Error ? error.message : 'Không thể đăng nhập.', 'error');
+    } finally {
+      setLoading(false);
     }
   };
 
-  const handleFacebookLogin = async () => {
+  const handleGoogleLogin = () => socialLogin(googleProvider);
+  const handleFacebookLogin = () => socialLogin(new FacebookAuthProvider());
+  const handleAppleLogin = () => socialLogin(new OAuthProvider('apple.com'));
+  const recoverPassword = async () => {
+    if (!email.trim()) return addToast('Nhập email để nhận liên kết đặt lại mật khẩu.', 'warning');
     try {
-      addToast('Đang kết nối Facebook...', 'info');
-      const res = await signInWithFacebook();
-      if (res?.error) addToast(`Lỗi Facebook: ${res.error.message}`, 'error');
-    } catch (err: any) {
-      addToast(`Không thể kết nối Facebook: ${err?.message}`, 'error');
+      await sendPasswordResetEmail(auth, email.trim());
+      addToast('Hãy kiểm tra email để đặt lại mật khẩu.', 'info');
+    } catch {
+      addToast('Chưa gửi được email. Vui lòng thử lại.', 'error');
     }
   };
 
-  const handleAppleLogin = async () => {
-    try {
-      addToast('Đang kết nối Apple ID...', 'info');
-      const res = await signInWithApple();
-      if (res?.error) addToast(`Lỗi Apple: ${res.error.message}`, 'error');
-    } catch (err: any) {
-      addToast(`Không thể kết nối Apple: ${err?.message}`, 'error');
-    }
-  };
-
-  // 1-Tap Quick Trial For Development / Testing Purposes
   const handleQuickRole = (role: AuthRole) => {
+    if (process.env.NODE_ENV !== 'development' || process.env.NEXT_PUBLIC_DEMO_LISTINGS !== 'true' || auth.currentUser) {
+      addToast('Vui lòng dùng tài khoản Firebase. Chế độ mẫu chưa bật.', 'info');
+      return;
+    }
     setLoading(true);
     let demoName = 'Nguyễn Minh Tuấn (Khách mua)';
     let demoEmail = 'khachhang@hanoirealty.vn';
@@ -1009,6 +829,7 @@ export default function AuthPageContent({
             </div>
 
             {/* Form nhập thông tin đăng nhập */}
+            <div id="phone-verification" />
             <form onSubmit={handleLoginSubmit} className="space-y-3.5">
               {authMethod === 'email' ? (
                 <>
@@ -1031,7 +852,7 @@ export default function AuthPageContent({
                       <label className="text-[11px] font-bold text-slate-300">Mật khẩu:</label>
                       <button
                         type="button"
-                        onClick={() => addToast('Vui lòng liên hệ Admin hoặc kiểm tra hộp thư email để khôi phục!', 'info')}
+                        onClick={recoverPassword}
                         className="text-[10.5px] text-slate-400 hover:text-orange-400 transition-colors"
                       >
                         Quên mật khẩu?

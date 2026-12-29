@@ -1,5 +1,7 @@
 'use client';
 
+import type { Visit } from '@/types/visit';
+import { accountFetch } from '@/lib/firebase/request';
 import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -223,23 +225,17 @@ function DashboardContent() {
     addToast(`⚡ Đã kích hoạt nhanh Gói ${def.name}! Toàn bộ hạn mức và đặc quyền công nghệ đã được nạp.`, 'success');
   };
 
-  const queryRole = searchParams.get('role');
-
-  // Nhận diện vai trò chuẩn xác và linh hoạt theo query param hoặc thuộc tính user
-  const isOwnerUser =
-    queryRole === 'owner' ||
-    (!queryRole && (user?.role === 'owner' || user?.email === 'chunha@hanoirealty.vn' || Boolean(user?.name && user.name.includes('Chủ nhà'))));
-
-  const isBuyerUser =
-    !isOwnerUser &&
-    (queryRole === 'buyer' ||
-      (!queryRole && (user?.role === 'buyer' || user?.role === 'user' || user?.role === 'customer' || user?.email === 'khachhang@hanoirealty.vn' || Boolean(user?.name && user.name.includes('Khách mua')))) ||
-      (!queryRole && !user?.role));
+  const isOwnerUser = user?.role === 'owner';
+  const isBuyerUser = !user || ['buyer','user','customer'].includes(user.role);
 
   const isAgentUser = !isOwnerUser && !isBuyerUser;
 
   // Chuyển đổi vai trò nhanh để kiểm thử trực quan tức thì
   const handleSwitchDemoRole = (targetRole: 'buyer' | 'owner' | 'agent') => {
+    if (process.env.NODE_ENV !== 'development' || process.env.NEXT_PUBLIC_DEMO_LISTINGS !== 'true' || (user && !user.id.includes('_demo_'))) {
+      addToast('Vui lòng đăng nhập bằng tài khoản tương ứng.', 'info');
+      return;
+    }
     let demoName = 'Nguyễn Minh Tuấn (Khách mua)';
     let demoEmail = 'khachhang@hanoirealty.vn';
     let demoPhone = '0912 345 678';
@@ -299,7 +295,7 @@ function DashboardContent() {
     return 'listings';
   });
   const [unreadNotifCount, setUnreadNotifCount] = useState<number>(3);
-  const [appointments, setAppointments] = useState<any[]>([]);
+  const [appointments, setAppointments] = useState<Visit[]>([]);
   const [appointmentFilter, setAppointmentFilter] = useState<'all' | 'pending' | 'confirmed' | 'cancelled'>('all');
   const [appointmentSearch, setAppointmentSearch] = useState<string>('');
   const [appointmentViewMode, setAppointmentViewMode] = useState<'list' | 'calendar'>('calendar');
@@ -318,28 +314,30 @@ function DashboardContent() {
     }
   }, [tabQuery, isOwnerUser, isBuyerUser]);
 
-  // Load and sync appointments for the current user
   useEffect(() => {
-    const syncAppointments = () => {
+    setAppointments([]);
+    if (!user?.id) return;
+    let version = 0;
+    const syncAppointments = async () => {
+      const current = ++version;
       try {
-        const raw = localStorage.getItem('hanoi_realty_appointments');
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed)) {
-            setAppointments(parsed);
-          }
-        }
-      } catch {}
+        const response = await accountFetch('/api/appointments');
+        const result = await response.json();
+        if (!response.ok || !result.success) throw new Error();
+        if (current === version) setAppointments(result.data);
+      } catch {
+        if (current === version) addToast('Chưa tải được lịch xem nhà.', 'warning');
+      }
     };
-
-    syncAppointments();
+    void syncAppointments();
+    window.addEventListener('focus', syncAppointments);
     window.addEventListener('hanoi_appointments_updated', syncAppointments);
-    window.addEventListener('storage', syncAppointments);
     return () => {
+      version++;
+      window.removeEventListener('focus', syncAppointments);
       window.removeEventListener('hanoi_appointments_updated', syncAppointments);
-      window.removeEventListener('storage', syncAppointments);
     };
-  }, []);
+  }, [user?.id]);
 
   // Load and sync buyer requests từ API có kiểm thực quyền và fallback
   const [buyerRequestsLoading, setBuyerRequestsLoading] = useState<boolean>(false);
@@ -357,7 +355,7 @@ function DashboardContent() {
       };
       if (user.email) headers['x-user-email'] = user.email;
 
-      const res = await fetch(`/api/buyer-requests?userId=${encodeURIComponent(user.id)}&role=${encodeURIComponent(user.role || 'buyer')}`, {
+      const res = await accountFetch(`/api/buyer-requests?userId=${encodeURIComponent(user.id)}&role=${encodeURIComponent(user.role || 'buyer')}`, {
         headers,
       });
       if (res.ok) {
@@ -458,9 +456,8 @@ function DashboardContent() {
   // Lọc danh sách lịch hẹn thuộc về các bài đăng hoặc tài khoản của người dùng hiện tại
   const rawUserAppointments = appointments.filter((appt) => {
     if (!user) return false;
-    const userEmail = user.email?.toLowerCase();
+    if (appt.buyerId === user.id) return true;
     if (appt.sellerId && appt.sellerId === user.id) return true;
-    if (appt.sellerEmail && userEmail && appt.sellerEmail.toLowerCase() === userEmail) return true;
     // Kiểm tra theo ID bài đăng người dùng sở hữu
     if (appt.listingId && userListings.some((l) => l.id === appt.listingId)) return true;
     return false;
@@ -480,37 +477,17 @@ function DashboardContent() {
     return true;
   });
 
-  const handleUpdateAppointmentStatus = (apptId: string, newStatus: 'confirmed' | 'cancelled') => {
-    const updated = appointments.map((a) => (a.id === apptId ? { ...a, status: newStatus } : a));
-    setAppointments(updated);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('hanoi_realty_appointments', JSON.stringify(updated));
-
-      // Đồng bộ cập nhật trạng thái trong danh sách thông báo
-      try {
-        const notifsRaw = localStorage.getItem('hanoi_realty_notifications');
-        if (notifsRaw) {
-          const notifs = JSON.parse(notifsRaw);
-          if (Array.isArray(notifs)) {
-            const updatedNotifs = notifs.map((n: any) => {
-              if (n.appointmentId === apptId || n.appointmentData?.id === apptId) {
-                return {
-                  ...n,
-                  appointmentData: {
-                    ...n.appointmentData,
-                    status: newStatus
-                  }
-                };
-              }
-              return n;
-            });
-            localStorage.setItem('hanoi_realty_notifications', JSON.stringify(updatedNotifs));
-            window.dispatchEvent(new Event('hanoi_notifications_updated'));
-          }
-        }
-      } catch {}
-
-      window.dispatchEvent(new Event('hanoi_appointments_updated'));
+  const handleUpdateAppointmentStatus = async (apptId: string, newStatus: 'confirmed' | 'cancelled') => {
+    try {
+      const response = await accountFetch('/api/appointments', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({id: apptId, status: newStatus}),
+      });
+      if (!response.ok || !(await response.json()).success) throw new Error();
+      setAppointments(prev => prev.map(item => item.id === apptId ? {...item, status:newStatus} : item));
+    } catch {
+      addToast('Chưa cập nhật được lịch. Hãy tải lại để kiểm tra.', 'error');
+      return;
     }
     addToast(
       newStatus === 'confirmed'
@@ -595,7 +572,7 @@ function DashboardContent() {
           label: 'Bất động sản của tôi',
           sublabel: 'Gửi bán, hồ sơ và tình trạng xác minh',
           icon: Home,
-          count: userListings.length > 0 ? userListings.length : 1,
+          count: userListings.length,
         },
         {
           id: 'owner-surveys',
@@ -608,7 +585,7 @@ function DashboardContent() {
           label: 'Lịch xem nhà',
           sublabel: 'Thiết lập giờ trống, xác nhận khách đến xem',
           icon: CalendarDays,
-          count: userAppointments.length || 2,
+          count: userAppointments.length,
           badge: userAppointments.filter((a) => a.status === 'pending').length > 0
             ? `${userAppointments.filter((a) => a.status === 'pending').length} MỚI`
             : undefined,
@@ -1803,7 +1780,7 @@ function DashboardContent() {
                                         headers['x-user-id'] = user.id;
                                         headers['x-user-role'] = user.role || 'buyer';
                                       }
-                                      const res = await fetch('/api/buyer-requests', {
+                                      const res = await accountFetch('/api/buyer-requests', {
                                         method: 'PATCH',
                                         headers,
                                         body: JSON.stringify({ id: req.id, status: nextStatus }),
@@ -1832,7 +1809,7 @@ function DashboardContent() {
                                           headers['x-user-id'] = user.id;
                                           headers['x-user-role'] = user.role || 'buyer';
                                         }
-                                        const res = await fetch('/api/buyer-requests', {
+                                        const res = await accountFetch('/api/buyer-requests', {
                                           method: 'PATCH',
                                           headers,
                                           body: JSON.stringify({ id: req.id, status: 'cancelled' }),
@@ -2222,7 +2199,7 @@ function DashboardContent() {
                                                   <span>Zalo</span>
                                                 </a>
                                               )}
-                                              {matchedAppt.status !== 'confirmed' && (
+                                              {matchedAppt.sellerId === user?.id && matchedAppt.status !== 'confirmed' && (
                                                 <button
                                                   type="button"
                                                   onClick={() => handleUpdateAppointmentStatus(matchedAppt.id, 'confirmed')}
@@ -2288,7 +2265,7 @@ function DashboardContent() {
                       ) : (
                         <div className="space-y-3.5">
                       {userAppointments.map((appt) => {
-                        const isPending = !appt.status || appt.status === 'pending';
+                        const isPending = (!appt.status || appt.status === 'pending') && appt.sellerId === user?.id;
                         const isConfirmed = appt.status === 'confirmed';
                         const isCancelled = appt.status === 'cancelled';
                         const cleanPhone = (appt.buyerPhone || '').replace(/\D/g, '');
@@ -3323,6 +3300,12 @@ function DashboardContent() {
 }
 
 export default function DashboardPage() {
+  const { user, authReady } = useApp();
+  const router = useRouter();
+  useEffect(() => {
+    if (authReady && !user) router.replace('/login?redirect=' + encodeURIComponent(location.pathname + location.search));
+  }, [authReady, user, router]);
+  if (!authReady || !user) return null;
   return (
     <Suspense fallback={<div className="min-h-screen bg-page-bg flex items-center justify-center text-xs font-bold text-text-muted">Đang tải bảng điều khiển...</div>}>
       <DashboardContent />

@@ -1,5 +1,6 @@
 'use client';
 
+import { accountFetch } from '@/lib/firebase/request';
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -126,10 +127,11 @@ export default function AdminListingsPage() {
 
   // Admin Duyệt tin (Section 8)
   const handleApprove = async (id: string) => {
-    const updated = await approveListingRecord(id);
+    const updated = await approveListingRecord(id).catch(() => { addToast('Chưa lưu được trạng thái. Hãy làm mới và thử lại.', 'error'); return null; });
+    if (!updated) return;
     if (updated) {
       setListings(getLocalListings());
-      addToast(`🎉 Đã duyệt tin "${updated.title}"! Thông báo đã gửi riêng đến chủ tin.`, 'success');
+      addToast(`🎉 Đã duyệt tin "${updated.title}"!`, 'success');
     }
     setReviewListing(null);
     setIsRejecting(false);
@@ -138,10 +140,11 @@ export default function AdminListingsPage() {
   // Admin Từ chối tin (Section 9)
   const handleReject = async (id: string) => {
     const finalReason = customRejectionReason.trim() || rejectionReason;
-    const updated = await rejectListingRecord(id, finalReason);
+    const updated = await rejectListingRecord(id, finalReason).catch(() => { addToast('Chưa lưu được trạng thái. Hãy làm mới và thử lại.', 'error'); return null; });
+    if (!updated) return;
     if (updated) {
       setListings(getLocalListings());
-      addToast(`Đã từ chối tin đăng. Lý do: "${finalReason}". Đã gửi thông báo đến chủ tin.`, 'warning');
+      addToast(`Đã từ chối tin đăng. Lý do: "${finalReason}".`, 'warning');
     }
     setReviewListing(null);
     setIsRejecting(false);
@@ -151,7 +154,8 @@ export default function AdminListingsPage() {
   // Admin Ẩn / Bỏ ẩn tin (Section 10)
   const handleToggleHide = async (listing: ListingItem) => {
     const isHidden = listing.status === 'hidden';
-    const updated = await toggleHideListingRecord(listing.id, !isHidden);
+    const updated = await toggleHideListingRecord(listing.id, !isHidden).catch(() => { addToast('Chưa lưu được trạng thái. Hãy làm mới và thử lại.', 'error'); return null; });
+    if (!updated) return;
     if (updated) {
       setListings(getLocalListings());
       addToast(
@@ -164,8 +168,8 @@ export default function AdminListingsPage() {
   };
 
   // Admin Xóa tin
-  const handleDelete = (id: string) => {
-    deleteListingRecord(id);
+  const handleDelete = async (id: string) => {
+    try { await deleteListingRecord(id); } catch { addToast('Chưa xóa được hồ sơ.', 'error'); return; }
     setListings(getLocalListings());
     setDeleteConfirmId(null);
     addToast('Đã xóa vĩnh viễn tin đăng khỏi hệ thống', 'success');
@@ -176,7 +180,7 @@ export default function AdminListingsPage() {
     try {
       await refreshListings();
       setListings(getLocalListings());
-      addToast('Đã làm mới danh sách tin đăng từ hệ thống', 'info');
+      addToast('Đã yêu cầu tải lại danh sách.', 'info');
     } finally {
       setIsRefreshing(false);
     }

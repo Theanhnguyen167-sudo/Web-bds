@@ -1,5 +1,6 @@
 'use client';
 
+import { accountFetch } from '@/lib/firebase/request';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -20,7 +21,7 @@ import {
 import { useApp } from '@/lib/context/AppContext';
 import { getListingUrl } from '@/lib/listing-slug';
 import { getListingIdentifier } from '@/lib/identification';
-import { NotificationItem } from '@/types/notification';
+
 
 export interface BookingModalProps {
   agentName: string;
@@ -44,9 +45,6 @@ const VISIT_PURPOSES = [
   { id: 'check', label: '👀 Tham khảo', desc: 'Tìm hiểu thị trường khu vực' },
 ];
 
-const STORAGE_KEY_NOTIFICATIONS = 'hanoi_realty_notifications';
-const STORAGE_KEY_APPOINTMENTS = 'hanoi_realty_appointments';
-
 export default function BookingModal({
   agentName,
   agentPhone = '0988 123 456',
@@ -57,7 +55,7 @@ export default function BookingModal({
   sellerEmail,
   onClose,
 }: BookingModalProps) {
-  const { user, listings, addToast } = useApp();
+  const { user, addToast } = useApp();
 
   const [step, setStep] = useState<1 | 2 | 3>(1); // 1: Date/Time, 2: Info, 3: Success
   const [selectedDate, setSelectedDate] = useState<Date>(() => {
@@ -75,22 +73,22 @@ export default function BookingModal({
   const [phone, setPhone] = useState<string>(user?.phone || '');
   const [note, setNote] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-  const [existingAppointments, setExistingAppointments] = useState<any[]>([]);
+  const [existingAppointments, setExistingAppointments] = useState<string[]>([]);
 
-  // Load existing appointments for slot concurrency check
+  const requestKey = React.useRef({slot: '', id: ''});
+  const dateKey = toISODateInput(selectedDate);
   useEffect(() => {
-    try {
-      if (typeof window !== 'undefined') {
-        const raw = localStorage.getItem(STORAGE_KEY_APPOINTMENTS);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed)) {
-            setExistingAppointments(parsed);
-          }
-        }
-      }
-    } catch {}
-  }, []);
+    const controller = new AbortController();
+    setExistingAppointments([]);
+    fetch('/api/appointments?listingId=' + encodeURIComponent(listingId) + '&date=' + dateKey, {
+      signal: controller.signal, cache: 'no-store',
+    }).then(res => res.json()).then(result => {
+      if (!controller.signal.aborted && result.success) setExistingAppointments(result.data);
+    }).catch(() => {
+      if (!controller.signal.aborted) addToast('Chưa tải được khung giờ trống.', 'warning');
+    });
+    return () => controller.abort();
+  }, [dateKey, listingId]);
 
   // Sync user info when available
   useEffect(() => {
@@ -131,7 +129,7 @@ export default function BookingModal({
     });
   };
 
-  const toISODateInput = (d: Date) => {
+  function toISODateInput(d: Date) {
     const year = d.getFullYear();
     const month = String(d.getMonth() + 1).padStart(2, '0');
     const day = String(d.getDate()).padStart(2, '0');
@@ -157,22 +155,15 @@ export default function BookingModal({
     }
   };
 
-  const canProceedStep1 = Boolean(selectedDate && selectedTime);
+  const canProceedStep1 = Boolean(selectedDate && selectedTime && !existingAppointments.includes(selectedTime) && Date.parse(dateKey + 'T' + selectedTime + ':00+07:00') > Date.now());
   const canProceedStep2 = name.trim().length >= 2 && phone.trim().length >= 9;
 
   // Slot Concurrency Check: Kiểm tra xem khung giờ này trên BĐS này đã bị người khác đặt chưa
   const formattedSelectedDate = formatFullDateVN(selectedDate);
-  const isSlotBooked = (timeSlot: string) => {
-    return existingAppointments.some(
-      (a) =>
-        a.listingId === listingId &&
-        a.date === formattedSelectedDate &&
-        a.time === timeSlot &&
-        a.status !== 'cancelled'
-    );
-  };
+  const isSlotBooked = (timeSlot: string) => existingAppointments.includes(timeSlot) || Date.parse(dateKey + 'T' + timeSlot + ':00+07:00') <= Date.now();
 
   const handleSubmit = async () => {
+    if (isSubmitting) return;
     if (!name.trim() || !phone.trim() || !selectedDate || !selectedTime) {
       addToast('Vui lòng điền đầy đủ họ tên và số điện thoại liên hệ.', 'warning');
       return;
@@ -188,160 +179,35 @@ export default function BookingModal({
     }
 
     // 2. Idempotency Check: Ngăn chặn gửi đúp cùng 1 yêu cầu liên tục
-    const idempotencyKey = `${listingId}-${toISODateInput(selectedDate)}-${selectedTime}-${phone.trim()}`;
-    const recentDuplicate = existingAppointments.find(
-      (a) =>
-        a.listingId === listingId &&
-        a.date === formattedSelectedDate &&
-        a.time === selectedTime &&
-        a.buyerPhone === phone.trim() &&
-        a.status !== 'cancelled'
-    );
-    if (recentDuplicate) {
-      addToast('Thông tin hẹn xem nhà của bạn đã được ghi nhận trước đó!', 'info');
-      setStep(3);
+    if (!user) {
+      addToast('Đăng nhập để tiếp tục đặt lịch xem nhà.', 'warning');
+      window.location.assign('/login?redirect=' + encodeURIComponent(location.pathname + location.search));
       return;
     }
-
     setIsSubmitting(true);
-
     try {
-      const formattedDateStr = formattedSelectedDate;
-      const notifId = `notif-visit-${Date.now()}`;
-      const apptId = `appt-${Date.now()}`;
-
-      // Xác định chủ sở hữu bài đăng (ownerId) để CHỈ gửi thông báo cho tài khoản đó
-      const targetListing = listings.find((l) => l.id === listingId);
-      const sellerOwnerId =
-        sellerId ||
-        targetListing?.ownerId ||
-        targetListing?.userId ||
-        targetListing?.createdBy ||
-        (targetListing?.authorEmail ? targetListing.authorEmail : undefined) ||
-        sellerEmail ||
-        'u1';
-
-      const finalSellerEmail = sellerEmail || targetListing?.authorEmail;
-
-      const brokerRefCode = user?.referredByAgentCode || (typeof window !== 'undefined' ? sessionStorage.getItem('active_booking_referral_code') : null) || undefined;
-      const targetListingCode = targetListing ? getListingIdentifier(targetListing) : undefined;
-
-      // 1. Tạo thông báo mới chi tiết cho NGƯỜI BÁN (Chủ tin)
-      const newNotif: NotificationItem = {
-        id: notifId,
-        recipientUserId: sellerOwnerId, // CHỈ chủ sở hữu tin đăng mới nhận thông báo
-        type: 'appointment',
-        title: 'Bạn có lịch hẹn xem nhà mới',
-        message: `${name.trim()} đã đặt lịch xem "${listingTitle}" (${targetListingCode || 'BDS'}) vào lúc ${selectedTime} ngày ${formattedDateStr}.${brokerRefCode ? ` [Môi giới: ${brokerRefCode}]` : ''}`,
-        content: `Khách hàng ${name.trim()} (SĐT: ${phone.trim()}) vừa đặt lịch hẹn xem căn "${listingTitle}" [${targetListingCode || 'BDS'}] vào lúc ${selectedTime}, ${formattedDateStr}.${brokerRefCode ? ` Người giới thiệu: ${brokerRefCode}.` : ''}${note.trim() ? ` Ghi chú: "${note.trim()}"` : ''}`,
-        category: 'message',
-        createdAt: 'Vừa xong',
-        timestamp: Date.now(),
-        isRead: false,
-        link: targetListing ? getListingUrl(targetListing) : `/listings/${listingId}`,
-        tag: 'Hẹn xem nhà',
-        listingId: listingId,
-        appointmentId: apptId,
-        appointmentData: {
-          buyerName: name.trim(),
-          buyerPhone: phone.trim(),
-          date: formattedDateStr,
-          time: selectedTime,
-          listingId: listingId,
-          listingTitle: listingTitle,
-          listingCode: targetListingCode,
-          sellerId: sellerOwnerId,
-          sellerEmail: finalSellerEmail,
-          note: note.trim() || undefined,
-          purpose: VISIT_PURPOSES.find(p => p.id === purpose)?.label,
-          createdAt: new Date().toISOString(),
-          status: 'pending',
-          brokerReferralCode: brokerRefCode,
+      const slot = [user.id,listingId,dateKey,selectedTime].join(':');
+      if (requestKey.current.slot !== slot) requestKey.current = { slot, id: crypto.randomUUID() };
+      const res = await accountFetch('/api/appointments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          listingId, appointmentDate: dateKey, timeSlot: selectedTime, buyerName: name.trim(),
+          buyerPhone: phone.trim(), purpose, note: note.trim(), requestId: requestKey.current.id,
+        }),
+      });
+      const result = await res.json();
+      if (!res.ok || !result.success || !result.data?.id || result.data.status === 'cancelled') {
+        if (res.status === 409) {
+          requestKey.current = {slot: '', id: ''};
+          setExistingAppointments(prev => [...prev, selectedTime]);
+          setStep(1);
         }
-      };
-
-      // 1. Lưu ngay lập tức vào danh sách thông báo người bán trong LocalStorage (Client cache)
-      if (typeof window !== 'undefined') {
-        const existingRaw = localStorage.getItem(STORAGE_KEY_NOTIFICATIONS);
-        const existingNotifs: NotificationItem[] = existingRaw ? JSON.parse(existingRaw) : [];
-        const updatedNotifs = [newNotif, ...existingNotifs.filter(n => n.id !== newNotif.id)];
-        localStorage.setItem(STORAGE_KEY_NOTIFICATIONS, JSON.stringify(updatedNotifs));
-
-        // 2. Lưu vào lịch sử đặt hẹn
-        const existingApptsRaw = localStorage.getItem(STORAGE_KEY_APPOINTMENTS);
-        const existingAppts = existingApptsRaw ? JSON.parse(existingApptsRaw) : [];
-        const newAppt = {
-          id: apptId,
-          sellerId: sellerOwnerId,
-          sellerEmail: finalSellerEmail,
-          buyerName: name.trim(),
-          buyerPhone: phone.trim(),
-          date: formattedDateStr,
-          time: selectedTime,
-          listingId,
-          listingTitle,
-          listingCode: targetListingCode,
-          note: note.trim(),
-          purpose,
-          agentName,
-          agentPhone,
-          brokerReferralCode: brokerRefCode,
-          createdAt: new Date().toISOString(),
-          status: 'pending'
-        };
-        localStorage.setItem(STORAGE_KEY_APPOINTMENTS, JSON.stringify([newAppt, ...existingAppts]));
-
-        // 3. Phát sự kiện toàn cục để chuông thông báo (NotificationBell) và Dashboard cập nhật ngay lập tức
-        window.dispatchEvent(new CustomEvent('hanoi_new_notification', { detail: newNotif }));
-        window.dispatchEvent(new CustomEvent('hanoi_appointments_updated', { detail: newAppt }));
-        window.dispatchEvent(new Event('hanoi_notifications_updated'));
+        addToast(result.error?.message || 'Lịch chưa được xác nhận. Vui lòng thử lại.', 'error');
+        return;
       }
-
-      // 4. Gọi API backend đồng bộ thông báo với timeout an toàn 1.5s (Graceful Degradation)
-      try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 1500);
-
-        fetch('/api/bookings', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: controller.signal,
-          body: JSON.stringify({
-            listingId,
-            listingCode: targetListingCode,
-            brokerReferralCode: brokerRefCode,
-            bookingData: {
-              title: newNotif.title,
-              content: newNotif.content,
-              buyerName: name.trim(),
-              buyerPhone: phone.trim(),
-              brokerReferralCode: brokerRefCode,
-              listingCode: targetListingCode,
-            }
-          })
-        })
-          .then((res) => res.json())
-          .then((data) => {
-            clearTimeout(timeoutId);
-            if (data?.success && data?.ownerId && typeof window !== 'undefined') {
-              (newNotif as any).ownerId = data.ownerId;
-            }
-          })
-          .catch((err) => {
-            clearTimeout(timeoutId);
-            // Bỏ qua lỗi timeout hoặc mạng cục bộ vì đã lưu local thành công
-          });
-      } catch (err) {
-        // Fallback an toàn
-      }
-
-      // 5. Hiển thị thông báo Toast thành công
-      addToast(
-        `🎉 Đã đặt lịch xem nhà thành công! Thông báo đã được chuyển tới người bán ${agentName}.`,
-        'success'
-      );
-
-      // Chuyển ngay sang màn hình xác nhận hoàn tất (không bao giờ bị treo loading)
+      window.dispatchEvent(new Event('hanoi_appointments_updated'));
+      addToast('Đã lưu lịch hẹn. Đang chờ chủ nhà xác nhận.', 'success');
       setStep(3);
     } catch (err) {
       console.warn('Lỗi khi gửi đặt lịch xem nhà:', err);
@@ -757,7 +623,7 @@ export default function BookingModal({
                 <div className="rounded-xl bg-slate-50 p-2.5 border border-slate-200 text-[11px] text-slate-600 flex items-start gap-2">
                   <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
                   <p>
-                    Thông tin được gửi trực tiếp tới <strong>chuông thông báo của {agentName}</strong> để kịp thời sắp xếp và đón tiếp bạn chu đáo.
+                    Chủ tin sẽ nhận thông tin trong <strong>Lịch hẹn xem nhà</strong> để xác nhận với bạn.
                   </p>
                 </div>
               </motion.div>
@@ -781,7 +647,7 @@ export default function BookingModal({
                     Đặt Lịch Hẹn Xem Nhà Thành Công! 🎉
                   </h3>
                   <p className="text-xs text-slate-600 mt-1 max-w-sm mx-auto leading-relaxed">
-                    Yêu cầu đã được gửi đến <strong>hộp thông báo của người bán ({agentName})</strong>. Người bán sẽ chủ động gọi điện hoặc nhắn tin Zalo xác nhận sớm nhất.
+                    Yêu cầu đã được lưu vào <strong>lịch hẹn của chủ tin</strong>. Vui lòng chờ xác nhận.
                   </p>
                 </div>
 

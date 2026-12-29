@@ -1,3 +1,4 @@
+import { BrokerAccess } from '@/components/dashboard/broker/BrokerAccess';
 import React from 'react';
 import type { Metadata } from 'next';
 import { BrokerDashboardLayout } from '@/components/dashboard/broker/layout';
@@ -12,6 +13,6 @@ export default function BrokerRootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  return <BrokerDashboardLayout>{children}</BrokerDashboardLayout>;
+  return <BrokerAccess><BrokerDashboardLayout>{children}</BrokerDashboardLayout></BrokerAccess>;
 }
 

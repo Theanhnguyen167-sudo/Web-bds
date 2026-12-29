@@ -95,6 +95,7 @@ export const Navbar: React.FC = () => {
     } catch {
       // Dev fallback
     }
+    void import('@/lib/firebase/auth').then(({ signOutFirebase }) => signOutFirebase());
     setUser(null);
     setUserDropdownOpen(false);
     addToast('Đã đăng xuất thành công', 'info');

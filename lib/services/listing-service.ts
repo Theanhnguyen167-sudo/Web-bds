@@ -1,3 +1,4 @@
+import { accountFetch } from '@/lib/firebase/request';
 /**
  * 🏛️ HANOI REALTY - SHARED LISTING SERVICE (SINGLE SOURCE OF TRUTH)
  * ==============================================================================
@@ -126,83 +127,29 @@ function getInitialSeedListings(): ListingItem[] {
 /**
  * Lấy toàn bộ danh sách listing từ LocalStorage (Client cache) với cơ chế tự động đồng bộ hóa phiên bản
  */
+let currentRecords: ListingItem[] = [];
+
 export function getLocalListings(): ListingItem[] {
-  if (typeof window === 'undefined') {
-    return getInitialSeedListings();
-  }
-  try {
-    const currentVersion = localStorage.getItem(STORAGE_KEY_LISTINGS_VERSION);
-    const raw = localStorage.getItem(STORAGE_KEY_LISTINGS);
-    const seed = getInitialSeedListings();
-    const seedMap = new Map(seed.map((s) => [s.id, s]));
-
-    if (raw) {
-      const parsed: ListingItem[] = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        // Tự động invalidation nếu phiên bản cache cũ hoặc chưa khớp version mới nhất
-        if (currentVersion !== LISTINGS_DATA_VERSION) {
-          // Bảo lưu toàn bộ tin do người dùng tự tạo trong session (id không thuộc danh sách mock 1-11)
-          const userCreated = parsed.filter((item) => !seedMap.has(item.id));
-          const synchronized = [
-            ...seed,
-            ...userCreated.map((item) => ({
-              ...item,
-              images: normalizeListingImages(item.images),
-            })),
-          ];
-          saveLocalListings(synchronized);
-          localStorage.setItem(STORAGE_KEY_LISTINGS_VERSION, LISTINGS_DATA_VERSION);
-          return synchronized;
-        }
-
-        // Đảm bảo dữ liệu mock luôn được đồng bộ ảnh chuẩn xác nhất theo đúng loại hình
-        const refreshed = parsed.map((item) => {
-          const matchedSeed = seedMap.get(item.id);
-          if (matchedSeed) {
-            return {
-              ...item,
-              images: matchedSeed.images,
-              type: matchedSeed.type,
-              propertyType: matchedSeed.propertyType,
-            };
-          }
-          return {
-            ...item,
-            images: normalizeListingImages(item.images),
-          };
-        });
-        return refreshed;
-      }
-    }
-
-    // Khởi tạo seed lần đầu
-    saveLocalListings(seed);
-    localStorage.setItem(STORAGE_KEY_LISTINGS_VERSION, LISTINGS_DATA_VERSION);
-    return seed;
-  } catch (e) {
-    console.warn('Lỗi đọc LocalStorage listings:', e);
-  }
-
-  const initial = getInitialSeedListings();
-  return initial;
+  return currentRecords.slice();
 }
 
-/**
- * Lưu danh sách listing vào LocalStorage và dispatch event đồng bộ
- */
 export function saveLocalListings(items: ListingItem[]): void {
-  if (typeof window === 'undefined') return;
-  try {
-    localStorage.setItem(STORAGE_KEY_LISTINGS, JSON.stringify(items));
-    window.dispatchEvent(new CustomEvent(EVENT_LISTINGS_UPDATED, { detail: items }));
-  } catch (e) {
-    console.warn('Lỗi lưu LocalStorage listings:', e);
-  }
+  currentRecords = items.slice();
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(EVENT_LISTINGS_UPDATED));
 }
 
-/**
- * Lấy một listing theo ID từ Single Source of Truth
- */
+async function persistListing(path: string, method: string, payload?: object) {
+  const res = await accountFetch(path, {
+    method, headers: { 'Content-Type': 'application/json' },
+    body: payload ? JSON.stringify(payload) : undefined,
+  });
+  const result = await res.json();
+  if (!res.ok || !result.success || !result.data?.id) {
+    throw new Error(result.error?.message || 'Hệ thống chưa lưu tin đăng.');
+  }
+  return result.data;
+}
+
 export function getListingByIdFromStore(id: string): ListingItem | null {
   const all = getLocalListings();
   return all.find((l) => l.id === id) || null;
@@ -224,7 +171,9 @@ export async function createListingRecord(
   const newId = 'lst_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 6);
 
   const price = Number(data.price) || 0;
-  const area = Number(data.area) || 1;
+  if (!data.district?.trim() || !data.address?.trim()) throw new Error('Vui lòng bổ sung địa chỉ và quận/huyện.');
+  const area = Number(data.area) || 0;
+  if (area <= 0 || price <= 0) throw new Error('Kiểm tra diện tích và giá bán.');
   const pricePerM2 = data.pricePerM2 || Math.round(price / area);
 
   const numLat = Number(data.lat);
@@ -234,8 +183,8 @@ export async function createListingRecord(
   const lng = !isNaN(numLng) && numLng !== 0 ? numLng : coords.lng;
 
   const sellerName = data.seller?.fullName || data.authorName || currentUser?.name || 'Khách hàng';
-  const sellerPhone = data.seller?.phone || data.authorPhone || currentUser?.phone || '0988 123 456';
-  const sellerEmail = data.seller?.email || data.authorEmail || currentUser?.email || '';
+  const sellerPhone = data.seller?.phone || data.authorPhone || currentUser?.phone || '';
+  const sellerEmail = currentUser?.email || '';
   const sellerType = data.seller?.sellerType || data.sellerType || 'Chính chủ';
   const companyName = data.seller?.companyName || data.companyName || '';
   const contactAddress = data.seller?.contactAddress || data.contactAddress || `${data.district || 'Hà Nội'}`;
@@ -266,7 +215,7 @@ export async function createListingRecord(
     bedrooms: Number(data.bedrooms) || 1,
     bathrooms: Number(data.bathrooms) || 1,
     direction: data.direction || 'Đông Nam',
-    legalStatus: data.legalStatus || 'Sổ đỏ chính chủ',
+    legalStatus: data.legalStatus || 'Chưa cập nhật',
     address: data.address || `${data.district || 'Hà Nội'}`,
     city: 'Hà Nội',
     district: data.district || 'Cầu Giấy',
@@ -317,46 +266,24 @@ export async function createListingRecord(
     },
   };
 
-  // 3. Ghi vào LocalStorage (Single Source of Truth)
-  const currentList = getLocalListings();
-  const updatedList = [newListing, ...currentList.filter((l) => l.id !== newId)];
-  saveLocalListings(updatedList);
-
-  // 4. Đồng bộ nền lên Supabase API (nếu có kết nối)
-  try {
-    const res = await fetch('/api/listings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        user_id: ownerId,
-        title: newListing.title,
-        description: newListing.description,
-        property_type: newListing.type,
-        price: newListing.price,
-        area: newListing.area,
-        address: newListing.address,
-        district: newListing.district,
-        ward: newListing.ward,
-        lat: newListing.lat,
-        lng: newListing.lng,
-        images: newListing.images,
-      }),
-    });
-    if (res.ok) {
-      const json = await res.json();
-      if (json.success && json.data?.id) {
-        // Cập nhật lại ID từ Supabase nếu sinh UUID
-        const remoteId = json.data.id;
-        const syncedList = getLocalListings().map((l) =>
-          l.id === newId ? { ...l, id: remoteId } : l
-        );
-        newListing.id = remoteId;
-        saveLocalListings(syncedList);
-      }
-    }
-  } catch (apiErr) {
-    console.warn('Sync POST /api/listings notice:', apiErr);
-  }
+  if (!currentUser) throw new Error('Vui lòng đăng nhập để gửi hồ sơ.');
+  const saved = await persistListing('/api/listings', 'POST', {
+    submission_id: data.submissionId || crypto.randomUUID(),
+    private_documents: data.privateDocuments || [], survey_date: data.surveyDate, survey_time_slot: data.surveyTimeSlot,
+    title: newListing.title, description: newListing.description, property_type: newListing.type,
+    price: newListing.price, area: newListing.area, address: newListing.address,
+    district: newListing.district, ward: newListing.ward, lat: newListing.lat, lng: newListing.lng,
+    images: newListing.images, author_name: sellerName, author_phone: sellerPhone,
+    floors: newListing.floors, bedrooms: newListing.bedrooms, bathrooms: newListing.bathrooms,
+    direction: newListing.direction, legal_status: data.legalStatus, show_phone: newListing.showPhone,
+  });
+  newListing.id = saved.id;
+  newListing.propertyCode = saved.listing_code;
+  newListing.listing_code = saved.listing_code;
+  newListing.code = saved.listing_code;
+  newListing.ownerId = saved.user_id;
+  newListing.userId = saved.user_id;
+  if (currentUser.id === ownerId) saveLocalListings([newListing, ...getLocalListings().filter(item => item.id !== saved.id)]);
 
   return newListing;
 }
@@ -450,17 +377,14 @@ export async function updateListingRecord(
     contactAddress: updatedSeller.contactAddress || existing.contactAddress,
   };
 
+  const saved = await persistListing('/api/listings/' + id, 'PATCH', {
+    ...updates, price: updatedListing.price, area: updatedListing.area, property_type: updates.propertyType || updates.type, legal_status: updates.legalStatus,
+    show_phone: updates.showPhone,
+    author_phone: updates.authorPhone, author_name: updates.authorName,
+  });
+  updatedListing.status = saved.status;
   currentList[existingIndex] = updatedListing;
   saveLocalListings(currentList);
-
-  // Đồng bộ lên Supabase nếu có API
-  try {
-    await fetch(`/api/listings/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(updates),
-    }).catch(() => {});
-  } catch {}
 
   return updatedListing;
 }
@@ -487,6 +411,7 @@ export async function approveListingRecord(id: string): Promise<ListingItem | nu
   };
 
   const updatedList = currentList.map((l) => (l.id === id ? updated : l));
+  await persistListing('/api/listings', 'PATCH', { id, status: updated.status, rejectionReason: updated.rejectionReason || undefined });
   saveLocalListings(updatedList);
 
   // Gửi thông báo tới ĐÚNG tài khoản ownerId (Section 17)
@@ -502,14 +427,7 @@ export async function approveListingRecord(id: string): Promise<ListingItem | nu
     link: getListingUrl(listing),
   });
 
-  // Đồng bộ qua API
-  try {
-    await fetch('/api/listings', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, status: 'active' }),
-    }).catch(() => {});
-  } catch {}
+
 
   return updated;
 }
@@ -537,6 +455,7 @@ export async function rejectListingRecord(id: string, rejectionReason: string): 
   };
 
   const updatedList = currentList.map((l) => (l.id === id ? updated : l));
+  await persistListing('/api/listings', 'PATCH', { id, status: updated.status, rejectionReason: updated.rejectionReason || undefined });
   saveLocalListings(updatedList);
 
   // Gửi thông báo tới ĐÚNG tài khoản ownerId kèm lý do (Section 17)
@@ -553,14 +472,7 @@ export async function rejectListingRecord(id: string, rejectionReason: string): 
     link: '/dashboard',
   });
 
-  // Đồng bộ qua API
-  try {
-    await fetch('/api/listings', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, status: 'rejected', rejectionReason: reason }),
-    }).catch(() => {});
-  } catch {}
+
 
   return updated;
 }
@@ -588,15 +500,11 @@ export async function toggleHideListingRecord(id: string, forceHidden?: boolean)
   };
 
   const updatedList = currentList.map((l) => (l.id === id ? updated : l));
+  if (forceHidden && listing.status !== 'active') throw new Error('Chỉ ẩn được tin đã duyệt.');
+  await persistListing('/api/listings', 'PATCH', { id, status: updated.status });
   saveLocalListings(updatedList);
 
-  try {
-    await fetch('/api/listings', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, status: nextStatus }),
-    }).catch(() => {});
-  } catch {}
+
 
   return updated;
 }
@@ -604,7 +512,8 @@ export async function toggleHideListingRecord(id: string, forceHidden?: boolean)
 /**
  * Xóa vĩnh viễn tin đăng
  */
-export function deleteListingRecord(id: string): void {
+export async function deleteListingRecord(id: string): Promise<void> {
+  await persistListing('/api/listings/' + id, 'DELETE');
   const currentList = getLocalListings();
   const filtered = currentList.filter((l) => l.id !== id);
   saveLocalListings(filtered);

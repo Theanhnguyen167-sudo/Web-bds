@@ -8,11 +8,11 @@
 
 // Regex kiểm tra định dạng chuẩn 4 mã
 export const CODE_REGEX = {
-  BDS: /^BDS-\d{5}$/i,
+  BDS: /^BDS-\d{5,8}$/i,
   MG: /^MG-\d{5}$/i,
   CN: /^CN-\d{5}$/i,
   HD: /^HD-\d{5}$/i,
-  ANY: /^(BDS|MG|CN|HD)-\d{5}$/i,
+  ANY: /^(BDS|MG|CN|HD)-\d{5,8}$/i,
 };
 
 /**
@@ -69,7 +69,7 @@ export function extractIdentificationCode(text: string): {
   const trimmed = text.trim();
 
   // Khớp định dạng chuẩn có hoặc không có dấu gạch ngang/khoảng trắng: BDS-00125, bds 125, bds-125
-  const match = trimmed.match(/^(BDS|MG|CN|HD)[-\s]?(\d{1,6})$/i);
+  const match = trimmed.match(/^(BDS|MG|CN|HD)[-\s]?(\d{1,8})$/i);
   if (match) {
     const prefix = match[1].toUpperCase() as 'BDS' | 'MG' | 'CN' | 'HD';
     const num = match[2].padStart(5, '0');

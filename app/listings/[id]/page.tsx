@@ -1,6 +1,6 @@
 import { Metadata } from 'next';
 import { permanentRedirect, notFound } from 'next/navigation';
-import { mockListings } from '@/lib/mock-data';
+
 import { getListingUrl } from '@/lib/listing-slug';
 import { getListingBySlugOrIdServer } from '@/lib/services/listing-lookup';
 import { getListingCoverImage } from '@/lib/listing-images';
@@ -10,7 +10,8 @@ interface ListingPageProps {
 }
 
 export async function generateMetadata({ params }: ListingPageProps): Promise<Metadata> {
-  const listing = (await getListingBySlugOrIdServer(params.id)) || mockListings[0];
+  const listing = (await getListingBySlugOrIdServer(params.id));
+  if (!listing) return { title: 'Tin không còn hiển thị' };
   const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://hanoirealty.vn';
   const formattedPrice = ((listing.price || 0) / 1e9).toFixed(1);
   const pageUrl = listing ? `${baseUrl}${getListingUrl(listing)}` : `${baseUrl}/listings/${params.id}`;

@@ -1,5 +1,6 @@
 'use client';
 
+import { accountFetch } from '@/lib/firebase/request';
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -308,7 +309,7 @@ export const BuyerRequestWizard: React.FC = () => {
         preferred_contact_time: preferredContactTime,
       };
 
-      const res = await fetch('/api/buyer-requests', {
+      const res = await accountFetch('/api/buyer-requests', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
