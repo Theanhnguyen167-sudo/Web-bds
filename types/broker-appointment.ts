@@ -22,6 +22,7 @@ export interface VisitCheckinRecord {
 }
 
 export interface VisitOutcome {
+  commissionTerms?: import('@/lib/packages/commission-rules').CommissionTerms;
   interestLevel: ClientInterestLevel;
   feedbackNote: string;
   proposedPrice?: number; // Mức giá khách đề xuất (VND)

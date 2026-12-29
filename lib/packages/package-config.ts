@@ -89,7 +89,7 @@ export const PACKAGE_DEFINITIONS: Record<PackageTierId, PackageDefinition> = {
       'Cấp Member ID CTV định danh riêng',
       'Đăng ký bảo lưu khách 72h chống trùng',
       'Xem kho nguồn BĐS đã xác minh',
-      'Nhận 50% hoa hồng chốt deal',
+      'Nhận 55–75% phí môi giới',
     ],
   },
 

@@ -41,6 +41,7 @@ export interface DealChatLog {
 }
 
 export interface DealItem {
+  commissionEstimate?: ReturnType<typeof import('@/lib/packages/commission-rules').calculateDealCommissionSplit>;
   id: string;
   dealCode: string; // VD: "DEAL-HN-2026-089"
   propertyCode: string; // VD: "HR-BDS-1024"

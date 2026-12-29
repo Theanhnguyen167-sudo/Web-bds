@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { BROKER_MOCK_COMMISSIONS } from '@/lib/data/broker-mock-finances';
 import { BrokerProfile } from '@/types/broker-nav';
+import { CommissionDemo } from '@/components/dashboard/broker/finances/CommissionDemo';
 import { CommissionLedger } from '@/components/dashboard/broker/finances';
 
 const DEFAULT_PROFILE: BrokerProfile = {
@@ -84,6 +85,8 @@ function BrokerFinancesContent() {
           <strong>Cam kết bảo lưu hoa hồng 100% của HaNoi Realty:</strong> Dù gói dịch vụ CTV của bạn đang hoạt động hay đã hết hạn ({isExpired ? <span className="font-bold text-rose-700">Tài khoản đang hết hạn gói</span> : <span className="font-bold text-emerald-700">Gói đang hoạt động</span>}), <em>bạn vẫn có toàn quyền theo dõi 100% lịch sử đối soát và nhận đầy đủ hoa hồng khi giao dịch hoàn tất</em>. Sàn tuyệt đối không khấu trừ hay hủy bỏ quyền lợi hoa hồng đã phát sinh hợp lệ.
         </div>
       </div>
+
+      <CommissionDemo />
 
       {/* BẢNG KÊ ĐỐI SOÁT TÀI CHÍNH */}
       <CommissionLedger 

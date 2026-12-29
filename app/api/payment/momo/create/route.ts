@@ -1,3 +1,4 @@
+import { membershipCharge } from '@/lib/packages/commission-rules';
 import { NextRequest, NextResponse } from 'next/server';
 import { createMoMoPayment } from '@/lib/payment/momo';
 import { PaymentOrder } from '@/lib/payment/types';
@@ -7,6 +8,15 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const { userId, packageId, packageName, amount, userEmail, userPhone } = body;
 
+    if (packageId === 'ctv' || packageId === 'tpkd') {
+      const expected = membershipCharge(packageId, body.billing === 'yearly' ? 'yearly' : 'monthly', body.promoCode);
+      if (Number(amount) !== expected) {
+        return Response.json({
+          success: false,
+          error: { code: 'INVALID_AMOUNT', message: 'Số tiền không khớp với gói thành viên' },
+        }, { status: 400 });
+      }
+    }
     if (!userId || !packageId || !amount) {
       return NextResponse.json(
         { error: 'Thiếu thông tin thanh toán bắt buộc' },

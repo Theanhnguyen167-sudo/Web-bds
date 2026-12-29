@@ -42,6 +42,7 @@ export const UpdateVisitOutcomeModal: React.FC<UpdateVisitOutcomeModalProps> = (
   const [feedbackNote, setFeedbackNote] = useState(
     existingOutcome?.feedbackNote || ''
   );
+  const [customerSource, setCustomerSource] = useState(existingOutcome?.commissionTerms?.customerSource ?? 'platform');
   const [proposedPrice, setProposedPrice] = useState<number | undefined>(
     existingOutcome?.proposedPrice
   );
@@ -72,6 +73,10 @@ export const UpdateVisitOutcomeModal: React.FC<UpdateVisitOutcomeModalProps> = (
     const outcomeData: VisitOutcome = {
       interestLevel,
       feedbackNote: feedbackNote.trim(),
+      commissionTerms: {
+        customerSource,
+        tpkdContributionConfirmed: existingOutcome?.commissionTerms?.tpkdContributionConfirmed ?? false,
+      },
       proposedPrice: proposedPrice ? Number(proposedPrice) : undefined,
       advanceToNegotiation,
       checkinPhotoUrl: photoPreview || undefined,
@@ -230,6 +235,15 @@ export const UpdateVisitOutcomeModal: React.FC<UpdateVisitOutcomeModalProps> = (
                         />
                       </div>
                     </div>
+
+                    <label className="block font-bold text-slate-800">
+                      Nguồn khách để dự tính hoa hồng
+                      <select className="mt-1 block w-full rounded-xl border p-2" value={customerSource}
+                        onChange={event => setCustomerSource(event.target.value === 'ctv' ? 'ctv' : 'platform')}>
+                        <option value="platform">Nền tảng cung cấp</option>
+                        <option value="ctv">CTV giới thiệu</option>
+                      </select>
+                    </label>
 
                     {/* 3. Ý kiến & Ghi chú của khách */}
                     <div>

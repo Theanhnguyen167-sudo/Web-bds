@@ -30,6 +30,7 @@ function CheckoutContent() {
   const [billing, setBilling] = useState<'monthly' | 'yearly'>(billingParam);
   const [selectedMethod, setSelectedMethod] = useState<PaymentMethod>('momo');
   const [selectedBank, setSelectedBank] = useState<string>('ALL');
+  const [promoCode, setPromoCode] = useState('');
   const [discountAmount, setDiscountAmount] = useState<number>(0);
   const [promoApplied, setPromoApplied] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
@@ -45,12 +46,13 @@ function CheckoutContent() {
 
   const basePrice = billing === 'yearly' ? priceYear : priceMonth;
   const priceAfterDiscount = Math.max(basePrice - discountAmount, 0);
-  const vatAmount = Math.round(priceAfterDiscount * 0.1);
+  const vatAmount = ['ctv', 'tpkd'].includes(currentPkg.id) ? 0 : Math.round(priceAfterDiscount * 0.1);
   const finalTotal = priceAfterDiscount + vatAmount;
 
   const handleApplyPromoCode = (code: string) => {
     if (code === 'VIP2025' || code === 'PROMO50' || code === 'HANOI') {
       const discount = 50000;
+      setPromoCode(code);
       setDiscountAmount(discount);
       setPromoApplied(true);
       addToast(`Đã áp dụng mã giảm giá ${code}: -50.000đ!`, 'success');
@@ -78,6 +80,8 @@ function CheckoutContent() {
             packageId: currentPkg.id,
             packageName: `Gói ${currentPkg.name} (${billing === 'monthly' ? '1 tháng' : '1 năm'})`,
             amount: finalTotal,
+            billing,
+            promoCode,
             userEmail: user.email,
             userPhone: user.phone || '0988123456',
           }),
@@ -102,6 +106,8 @@ function CheckoutContent() {
             packageId: currentPkg.id,
             packageName: `Gói ${currentPkg.name} (${billing === 'monthly' ? '1 tháng' : '1 năm'})`,
             amount: finalTotal,
+            billing,
+            promoCode,
             userEmail: user.email,
             userPhone: user.phone || '0988123456',
             bankCode: selectedBank,

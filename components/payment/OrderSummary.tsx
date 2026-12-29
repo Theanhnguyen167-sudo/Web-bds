@@ -44,7 +44,7 @@ export const OrderSummary: React.FC<OrderSummaryProps> = ({
 
   const basePrice = billing === 'yearly' ? priceYear : priceMonth;
   const priceAfterDiscount = Math.max(basePrice - discountAmount, 0);
-  const vatAmount = Math.round(priceAfterDiscount * 0.1);
+  const vatAmount = ['ctv', 'tpkd'].includes(packageId) ? 0 : Math.round(priceAfterDiscount * 0.1);
   const totalAmount = priceAfterDiscount + vatAmount;
 
   const handleApplyPromo = (e: React.FormEvent) => {
@@ -155,7 +155,7 @@ export const OrderSummary: React.FC<OrderSummaryProps> = ({
         )}
 
         <div className="flex justify-between">
-          <span>Thuế VAT (10%):</span>
+          <span>{['ctv', 'tpkd'].includes(packageId) ? 'Phụ thu' : 'Thuế VAT (10%)'}:</span>
           <span className="font-semibold text-navy">{formatCurrencyVND(vatAmount)}</span>
         </div>
 

@@ -2,11 +2,11 @@
  * 💰 HANOI REALTY - CƠ CHẾ BẢNG GIÁ THÀNH VIÊN & PHÂN CHIA HOA HỒNG DOANH THU
  * ==============================================================================
  * Phần II: Bảng giá đăng ký thành viên (CTV, TPKD Started, TPKD Professional)
- * Phần III: Cơ chế hoa hồng chủ nhà và phân bổ nội bộ (35% Sàn - 50% CTV - 15% TPKD)
+ * Phần III: Cơ chế hoa hồng chủ nhà và phân bổ nội bộ
  * ==============================================================================
  */
 
-export type MemberPackageId = 'ctv' | 'tpkd_started' | 'tpkd_professional';
+export type MemberPackageId = 'ctv' | 'tpkd';
 
 export interface MemberPackageBenefit {
   title: string;
@@ -47,29 +47,11 @@ export const MEMBER_PACKAGES: Record<MemberPackageId, MemberPackageDefinition> =
       'Xem kho bất động sản được phép chia sẻ',
       'Gửi thông tin khách hàng (Khóa Lead Ba Mã)',
       'Theo dõi trạng thái khách hàng và giao dịch',
-      'Nhận hoa hồng 50% khi giao dịch thành công',
+      'Nhận 55–75% phí môi giới khi giao dịch thành công',
     ],
   },
-  tpkd_started: {
-    id: 'tpkd_started',
-    name: 'TPKD Started',
-    roleTitle: 'Trưởng Phòng Kinh Doanh Khởi Đầu',
-    monthlyPrice: 299000,
-    formattedPrice: '299.000 đ/tháng',
-    subtitle: 'Dành cho trưởng nhóm xây dựng đội sale',
-    maxCtvMembers: 5,
-    maxListings: 10,
-    mediaKitLevel: 'Nâng cao',
-    highlights: [
-      'Quản lý tối đa 5 CTV trong nhóm',
-      'Đăng tin BĐS (Hạn mức dưới 10 bài đăng)',
-      'Quản lý khách hàng và nguồn hàng của nhóm',
-      'Theo dõi hiệu suất đội nhóm & Báo cáo hoa hồng',
-      'Nhận hoa hồng quản lý 15% trên từng deal của CTV',
-    ],
-  },
-  tpkd_professional: {
-    id: 'tpkd_professional',
+  tpkd: {
+    id: 'tpkd',
     name: 'TPKD Professional',
     roleTitle: 'Trưởng Phòng Kinh Doanh Chuyên Nghiệp',
     monthlyPrice: 499000,
@@ -84,7 +66,7 @@ export const MEMBER_PACKAGES: Record<MemberPackageId, MemberPackageDefinition> =
       'Quản lý và tự động phân phối khách hàng cho CTV',
       'Báo cáo KPI chi tiết từng CTV',
       'Dashboard doanh thu nhóm & phòng kinh doanh realtime',
-      'Nhận hoa hồng quản lý 15% trên từng deal',
+      'Nhận 10% phí môi giới khi đóng góp được xác nhận',
     ],
   },
 };
@@ -179,47 +161,59 @@ export function getSuggestedCommissionTier(price: number): SellerCommissionTier 
   return SELLER_COMMISSION_TIERS[0];
 }
 
-/**
- * III.2. Tỷ lệ phân chia hoa hồng nội bộ chuẩn 100%
- * Web BĐS: 35% | CTV Sale: 50% | TPKD: 15%
- */
-export const INTERNAL_COMMISSION_RATES = {
-  PLATFORM_SHARE: 0.35,  // 35% cho Hanoi Realty Platform
-  CTV_SHARE: 0.50,       // 50% cho CTV trực tiếp tạo nguồn & chốt deal
-  TPKD_SHARE: 0.15,      // 15% cho Trưởng phòng kinh doanh quản lý
-} as const;
 
-export interface CommissionCalculationResult {
-  agreedPrice: number;
-  commissionRatePercent: number;
-  totalCommission: number;
-  platformFee: number;         // 35%
-  ctvCommission: number;       // 50%
-  tpkdCommission: number;      // 15%
+export interface CommissionTerms {
+  customerSource: 'ctv' | 'platform';
+  tpkdContributionConfirmed: boolean;
 }
 
-/**
- * Hàm tính toán phân chia hoa hồng chuẩn hóa theo công thức 35 - 50 - 15
- */
-export function calculateDealCommissionSplit(
-  agreedPrice: number,
-  customCommissionRate?: number
-): CommissionCalculationResult {
-  const tier = getSuggestedCommissionTier(agreedPrice);
-  const rate = customCommissionRate !== undefined ? customCommissionRate : tier.defaultRate;
-  
-  const totalCommission = Math.round((agreedPrice * rate) / 100);
-  const platformFee = Math.round(totalCommission * INTERNAL_COMMISSION_RATES.PLATFORM_SHARE);
-  const ctvCommission = Math.round(totalCommission * INTERNAL_COMMISSION_RATES.CTV_SHARE);
-  const tpkdCommission = totalCommission - platformFee - ctvCommission; // Bảo toàn chính xác 100% tổng tiền
+export const INTERNAL_COMMISSION_RATES = {
+  ctv: {
+    solo: { platform: 25, ctv: 75, tpkd: 0 },
+    assisted: { platform: 25, ctv: 65, tpkd: 10 },
+  },
+  platform: {
+    solo: { platform: 40, ctv: 60, tpkd: 0 },
+    assisted: { platform: 35, ctv: 55, tpkd: 10 },
+  },
+} as const;
 
+export function splitBrokerageFee(receivedFee: number, terms: CommissionTerms) {
+  if (!Number.isSafeInteger(receivedFee) || receivedFee < 0) {
+    throw new RangeError('Phí môi giới phải là số nguyên đồng không âm');
+  }
+  const rates = INTERNAL_COMMISSION_RATES[terms.customerSource][
+    terms.tpkdContributionConfirmed ? 'assisted' : 'solo'
+  ];
+  const platformFee = Math.round(receivedFee * rates.platform / 100);
+  const tpkdCommission = Math.round(receivedFee * rates.tpkd / 100);
   return {
-    agreedPrice,
-    commissionRatePercent: rate,
-    totalCommission,
+    ...terms,
+    rates,
+    totalCommission: receivedFee,
     platformFee,
-    ctvCommission,
+    ctvCommission: receivedFee - platformFee - tpkdCommission,
     tpkdCommission,
   };
 }
 
+// Dự toán khi đàm phán. Đối soát theo phí thực thu.
+export function calculateDealCommissionSplit(
+  agreedPrice: number,
+  terms: CommissionTerms,
+  commissionRatePercent = getSuggestedCommissionTier(agreedPrice).defaultRate
+) {
+  if (!Number.isSafeInteger(agreedPrice) || agreedPrice < 0 ||
+      !Number.isFinite(commissionRatePercent) || commissionRatePercent < 0 || commissionRatePercent > 100) {
+    throw new RangeError('Giá hoặc tỷ lệ phí môi giới không hợp lệ');
+  }
+  const fee = Math.round(agreedPrice * commissionRatePercent / 100);
+  return { agreedPrice, commissionRatePercent, ...splitBrokerageFee(fee, terms) };
+}
+
+export function membershipCharge(packageId: MemberPackageId, billing: 'monthly' | 'yearly', promoCode = '') {
+  const monthly = MEMBER_PACKAGES[packageId].monthlyPrice;
+  const base = billing === 'yearly' ? Math.floor(monthly * 0.8 / 1000) * 12000 : monthly;
+  const discount = ['VIP2025', 'PROMO50', 'HANOI'].includes(promoCode) ? 50000 : 0;
+  return base - discount;
+}

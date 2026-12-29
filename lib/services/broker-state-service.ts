@@ -1,3 +1,4 @@
+import { calculateDealCommissionSplit } from '@/lib/packages/commission-rules';
 /**
  * HaNoi Realty - Dịch vụ điều phối trạng thái bền vững & Workflow phân hệ Môi giới
  * Định vị: XÁC THỰC – RÕ RÀNG – MINH BẠCH – BẢO VỆ QUYỀN LỢI CÁC BÊN
@@ -191,13 +192,13 @@ export function saveBrokerDeals(deals: DealItem[]): void {
 export function createDealFromAppointment(apt: AppointmentItem, outcome: VisitOutcome): DealItem {
   const existingDeals = getBrokerDeals();
   const dealNumber = 2050 + existingDeals.length;
-  const agreedPrice = outcome.proposedPrice || 6800000000;
-  const totalCommissionRate = 1.5;
-  const brokerShareRate = 60;
-  const totalCommissionAmount = Math.round((agreedPrice * totalCommissionRate) / 100);
-  const brokerCommissionShare = Math.round((totalCommissionAmount * brokerShareRate) / 100);
-
+  const agreedPrice = outcome.proposedPrice || 0;
+  const commissionEstimate = calculateDealCommissionSplit(agreedPrice, outcome.commissionTerms ?? {
+    customerSource: 'platform',
+    tpkdContributionConfirmed: false,
+  }, 1.5);
   const newDeal: DealItem = {
+    commissionEstimate,
     id: `deal_hn_${Date.now()}`,
     dealCode: `DEAL-HN-${dealNumber}`,
     propertyCode: apt.propertyCode,
@@ -216,9 +217,9 @@ export function createDealFromAppointment(apt: AppointmentItem, outcome: VisitOu
     adminCoordinator: 'Lê Hoàng Quân - Ban Pháp chế',
 
     // Biểu phí hoa hồng
-    totalCommissionRate,
-    totalCommissionAmount,
-    brokerCommissionShare,
+    totalCommissionRate: commissionEstimate.commissionRatePercent,
+    totalCommissionAmount: commissionEstimate.totalCommission,
+    brokerCommissionShare: commissionEstimate.ctvCommission,
     agreementVersion: 'Thỏa thuận HĐMG v2.4 (2026)',
     escrowBankName: 'MB Bank Ba Đình (Ủy thác giao dịch)',
 
