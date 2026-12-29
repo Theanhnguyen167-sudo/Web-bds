@@ -227,73 +227,9 @@ function DashboardContent() {
     addToast(`⚡ Đã kích hoạt nhanh Gói ${def.name}! Toàn bộ hạn mức và đặc quyền công nghệ đã được nạp.`, 'success');
   };
 
-  const queryRole = searchParams.get('role');
-
-  // Nhận diện vai trò chuẩn xác và linh hoạt theo query param hoặc thuộc tính user
-  const isOwnerUser =
-    queryRole === 'owner' ||
-    (!queryRole && (user?.role === 'owner' || user?.email === 'chunha@hanoirealty.vn' || Boolean(user?.name && user.name.includes('Chủ nhà'))));
-
-  const isBuyerUser =
-    !isOwnerUser &&
-    (queryRole === 'buyer' ||
-      (!queryRole && (user?.role === 'buyer' || user?.role === 'user' || user?.role === 'customer' || user?.email === 'khachhang@hanoirealty.vn' || Boolean(user?.name && user.name.includes('Khách mua')))) ||
-      (!queryRole && !user?.role));
-
+  const isOwnerUser = user?.role === 'owner';
+  const isBuyerUser = !user?.role || ['buyer', 'user', 'customer'].includes(user.role);
   const isAgentUser = !isOwnerUser && !isBuyerUser;
-
-  // Chuyển đổi vai trò nhanh để kiểm thử trực quan tức thì
-  const handleSwitchDemoRole = (targetRole: 'buyer' | 'owner' | 'agent') => {
-    let demoName = 'Nguyễn Minh Tuấn (Khách mua)';
-    let demoEmail = 'khachhang@hanoirealty.vn';
-    let demoPhone = '0912 345 678';
-    let demoPackage = 'Free';
-    let defaultTab: TabType = 'overview';
-
-    if (targetRole === 'owner') {
-      demoName = 'Phạm Quốc Dũng';
-      demoEmail = 'chunha@hanoirealty.vn';
-      demoPhone = '0988 765 432';
-      demoPackage = 'Free';
-      defaultTab = 'owner-overview';
-    } else if (targetRole === 'agent') {
-      demoName = 'Trần Thị Thu Hà (Môi giới VIP)';
-      demoEmail = 'moigioi@hanoirealty.vn';
-      demoPhone = '0977 889 900';
-      demoPackage = 'Pro';
-      defaultTab = 'listings';
-    }
-
-    const updatedUser = {
-      ...(user || {}),
-      id: `${targetRole}_demo_01`,
-      name: demoName,
-      email: demoEmail,
-      phone: demoPhone,
-      role: targetRole,
-      package: demoPackage,
-      agentCode: undefined,
-      referredByAgentCode: undefined,
-      ownerCode: targetRole === 'owner' ? 'CN-00086' : undefined,
-    };
-
-    setUser(updatedUser as any);
-    if (typeof window !== 'undefined') {
-      try {
-        localStorage.setItem('hanoi_current_user', JSON.stringify(updatedUser));
-      } catch {}
-      const url = new URL(window.location.href);
-      url.searchParams.set('role', targetRole);
-      url.searchParams.set('tab', defaultTab);
-      window.history.replaceState({}, '', url.toString());
-    }
-
-    setActiveTab(defaultTab);
-    addToast(
-      `Đã chuyển sang vai trò: ${targetRole === 'buyer' ? 'Khách hàng (Buyer)' : targetRole === 'owner' ? 'Chủ nhà (Owner)' : 'Môi giới (Agent)'}`,
-      'info'
-    );
-  };
 
   const [activeTab, setActiveTab] = useState<TabType>(() => {
     if (tabQuery && VALID_TABS.includes(tabQuery)) {
@@ -751,54 +687,6 @@ function DashboardContent() {
       <Navbar />
 
       <main className="flex-1 container max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-20 pb-16">
-        {/* THANH CHUYỂN NHANH VAI TRÒ ĐỂ KIỂM TRA PHÂN QUYỀN TRỰC TIẾP */}
-        <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-white border border-slate-200/80 shadow-xs">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="text-xs font-bold text-slate-500">Chế độ xem vai trò:</span>
-            <div className="inline-flex rounded-xl bg-slate-100 p-1 gap-1">
-              <button
-                type="button"
-                onClick={() => handleSwitchDemoRole('buyer')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                  isBuyerUser
-                    ? 'bg-slate-900 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
-                }`}
-              >
-                <span>👤 Khách hàng (Buyer)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSwitchDemoRole('owner')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                  isOwnerUser
-                    ? 'bg-emerald-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
-                }`}
-              >
-                <span>🏠 Chủ nhà (Owner)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSwitchDemoRole('agent')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                  isAgentUser
-                    ? 'bg-orange-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
-                }`}
-              >
-                <span>💼 Môi giới (Agent)</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="text-[11px] font-semibold text-slate-400">
-            {isBuyerUser && '✓ Đang hiển thị 7 chức năng dành riêng cho Khách hàng'}
-            {isOwnerUser && '✓ Đang hiển thị giao diện dành riêng cho Chủ nhà BĐS'}
-            {isAgentUser && '✓ Đang hiển thị giao diện dành riêng cho CTV / Môi giới'}
-          </div>
-        </div>
-
         {/* User Profile Header Banner */}
         <div className="rounded-3xl border border-border bg-white p-6 sm:p-8 shadow-sm mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
           <div className="flex items-center gap-4">
