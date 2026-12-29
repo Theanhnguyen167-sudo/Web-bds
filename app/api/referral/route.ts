@@ -46,7 +46,16 @@ async function currentProfile(req: Request, db: Store) {
   } else {
     const { data } = await db.auth.getUser(token);
     if (!data.user) return null;
-    query.eq('id', data.user.id);
+    const direct = await query.eq('id', data.user.id).maybeSingle<Profile>();
+    if (direct.error) throw direct.error;
+    if (direct.data) return direct.data;
+    // Older Firebase profiles were assigned a separate UUID during sync.
+    if (!data.user.email_confirmed_at || !data.user.email) return null;
+    const linked = await db.from('users')
+      .select('id,role,agent_code,referred_by_agent_code,notification_preferences')
+      .eq('email', data.user.email).maybeSingle<Profile>();
+    if (linked.error) throw linked.error;
+    return linked.data;
   }
   const { data, error } = await query.maybeSingle<Profile>();
   if (error) throw error;

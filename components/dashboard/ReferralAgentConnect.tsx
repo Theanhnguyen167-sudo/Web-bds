@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { UserCheck, Search, Loader2, CheckCircle2, ShieldAlert, AlertCircle } from 'lucide-react';
 import { CodeBadge } from '@/components/common/CodeBadge';
+import { useApp } from '@/lib/context/AppContext';
 import { referralHeaders } from '@/lib/services/referral-client';
 
 interface ReferralAgentConnectProps {
@@ -14,6 +15,9 @@ export function ReferralAgentConnect({
   initialAgentCode,
   onSuccess,
 }: ReferralAgentConnectProps) {
+  const { user } = useApp();
+  const trial = !user || /_demo_01$|^phone_/.test(user.id);
+  const [needsLogin, setNeedsLogin] = useState(false);
   const [inputCode, setInputCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -81,18 +85,27 @@ export function ReferralAgentConnect({
 
   // 2. Xác nhận liên kết môi giới hỗ trợ
   const handleConfirmAgent = async () => {
-    if (!previewAgent || confirming) return;
+    if (!previewAgent || confirming || trial) return;
     setError(null);
     setConfirming(true);
 
     try {
+      const headers = await referralHeaders();
+      if (!headers.has('Authorization')) {
+        setNeedsLogin(true);
+        return;
+      }
       const res = await fetch('/api/referral', {
         method: 'POST',
-        headers: await referralHeaders(),
+        headers,
         body: JSON.stringify({ agentCode: previewAgent.agentCode }),
       });
       const data = await res.json();
 
+      if (res.status === 401) {
+        setNeedsLogin(true);
+        return;
+      }
       if (!res.ok || !data.success) {
         setError(data.error || 'Không thể liên kết chuyên viên');
         return;
@@ -244,7 +257,13 @@ export function ReferralAgentConnect({
             >
               Hủy bỏ
             </button>
-            <button
+            {trial || needsLogin ? (
+              <div className="text-sm">
+                <p>{trial ? 'Bạn đang xem thử. Đăng nhập bằng tài khoản người mua để lưu liên kết.' : 'Phiên đăng nhập chưa được xác minh. Vui lòng đăng nhập bằng email hoặc Google.'}</p>
+                <a className="inline-block py-2 font-bold text-orange-800 underline"
+                  href={`/login?ref=${previewAgent.agentCode}`}>Đăng nhập và giữ mã {previewAgent.agentCode}</a>
+              </div>
+            ) : <button
               type="button"
               disabled={confirming}
               onClick={handleConfirmAgent}
@@ -252,7 +271,7 @@ export function ReferralAgentConnect({
             >
               {confirming ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
               <span>Xác nhận người giới thiệu</span>
-            </button>
+            </button>}
           </div>
         </div>
       )}
