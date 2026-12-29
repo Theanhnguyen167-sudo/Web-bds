@@ -32,7 +32,6 @@ import {
   getListingExpiryInfo,
   EVENT_LISTINGS_UPDATED,
   TEST_SELLERS,
-  TEST_SELLERS_LIST,
 } from '@/lib/services/listing-service';
 import {
   getPackageDefinition,
@@ -100,48 +99,7 @@ export const saveStoredUserListings = (items: ListingItem[]) => {
 };
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<typeof mockUser | null>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const stored = localStorage.getItem('hanoi_current_user');
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          if (parsed && typeof parsed === 'object') {
-            // Đảm bảo mỗi tài khoản chỉ có 1 mã định danh tương ứng đúng vai trò đăng ký
-            if (parsed.role !== 'agent' && parsed.role !== 'broker' && parsed.role !== 'agency') {
-              delete parsed.agentCode;
-              delete parsed.agent_code;
-            }
-            if (parsed.role !== 'owner') {
-              delete parsed.ownerCode;
-              delete parsed.owner_code;
-            }
-            return parsed;
-          }
-        }
-      } catch {}
-    }
-    const defaultSeller = TEST_SELLERS_LIST[0];
-    const defaultPkgDef = getPackageDefinition(defaultSeller.package || 'pro');
-    return {
-      id: defaultSeller.id,
-      name: defaultSeller.name,
-      email: defaultSeller.email,
-      phone: defaultSeller.phone,
-      role: 'agent',
-      package: defaultPkgDef.name,
-      packageExpiry: '2026-12-31',
-      aiReportsUsed: 3,
-      aiReportsLimit: defaultPkgDef.limits.aiReports,
-      listingsCount: 2,
-      listingsLimit: defaultPkgDef.limits.maxListings,
-      listingDurationDays: defaultPkgDef.limits.listingDurationDays,
-      featuredListingsUsed: 1,
-      featuredListingsLimit: defaultPkgDef.limits.featuredListings,
-      activeListings: 1,
-      avatar: defaultSeller.avatar,
-    };
-  });
+  const [user, setUser] = useState<typeof mockUser | null>(null);
 
   // Nâng cấp / Chuyển đổi gói cước hội viên và áp dụng tức thì
   const upgradeUserPackage = (packageId: string, billing: 'monthly' | 'yearly' = 'monthly') => {
@@ -169,11 +127,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         aiReportsLimit: pkgDef.limits.aiReports,
         aiReportsUsed: 0,
       };
-      if (typeof window !== 'undefined') {
-        try {
-          localStorage.setItem('hanoi_current_user', JSON.stringify(updated));
-        } catch {}
-      }
       return updated;
     });
   };
@@ -189,11 +142,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const nextUsed = user.aiReportsUsed + 1;
     const updated = { ...user, aiReportsUsed: nextUsed };
     setUser(updated);
-    if (typeof window !== 'undefined') {
-      try {
-        localStorage.setItem('hanoi_current_user', JSON.stringify(updated));
-      } catch {}
-    }
     return true;
   };
 
@@ -208,31 +156,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const updated = { ...user, featuredListingsUsed: currentUsed + 1 };
     setUser(updated);
-    if (typeof window !== 'undefined') {
-      try {
-        localStorage.setItem('hanoi_current_user', JSON.stringify(updated));
-      } catch {}
-    }
     return true;
   };
 
-  // Tự động lưu user vào localStorage khi user thay đổi để duy trì session giữa các portal
+  // Older versions persisted an entire demo profile without an authenticated session.
   useEffect(() => {
-    if (user && typeof window !== 'undefined') {
-      try {
-        const sanitized = { ...user };
-        if (sanitized.role !== 'agent' && sanitized.role !== 'broker' && sanitized.role !== 'agency') {
-          delete (sanitized as any).agentCode;
-          delete (sanitized as any).agent_code;
-        }
-        if (sanitized.role !== 'owner') {
-          delete (sanitized as any).ownerCode;
-          delete (sanitized as any).owner_code;
-        }
-        localStorage.setItem('hanoi_current_user', JSON.stringify(sanitized));
-      } catch {}
+    try {
+      localStorage.removeItem('hanoi_current_user');
+    } catch {
+      // Storage can be disabled in private browsing.
     }
-  }, [user]);
+  }, []);
 
   // Auth callbacks can finish before registration has written public.users.
   useEffect(() => {
@@ -279,7 +213,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       window.removeEventListener(EVENT_LISTINGS_UPDATED, handleSync);
     };
   }, []);
-  const [savedListingIds, setSavedListingIds] = useState<string[]>(['1', '3']);
+  const [savedListingIds, setSavedListingIds] = useState<string[]>([]);
   const [activeListingId, setActiveListingId] = useState<string | null>(null);
   const [hoveredListingId, setHoveredListingId] = useState<string | null>(null);
   const [showPlanningOverlay, setShowPlanningOverlay] = useState<boolean>(true);
@@ -295,7 +229,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [selectedPlanningZoneId, setSelectedPlanningZoneId] = useState<string | null>(null);
 
   // Helper function to sync user profile from Supabase
-  const syncSupabaseUser = async (sessionUser: any) => {
+  const syncSupabaseUser = async (sessionUser: import('@supabase/supabase-js').User, isCurrent: () => boolean) => {
     if (!sessionUser) return;
     try {
       const supabase = createClient();
@@ -339,6 +273,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       const pkgDef = getPackageDefinition(userPackage);
 
+      if (!isCurrent()) return;
       setUser({
         id: sessionUser.id,
         name: fullName,
@@ -365,7 +300,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // Fetch saved listings from Supabase
       try {
         const { data: savedData } = await getSavedListings(sessionUser.id);
-        if (savedData && savedData.length > 0) {
+        if (isCurrent() && savedData) {
           setSavedListingIds(savedData.map((s: any) => s.listing_id));
         }
       } catch {
@@ -376,7 +311,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const syncFirebaseUser = async (fbUser: FirebaseUser) => {
+  const syncFirebaseUser = async (fbUser: FirebaseUser, isCurrent: () => boolean) => {
     try {
       const email = fbUser.email || 'user@example.com';
       const fullName = fbUser.displayName || email.split('@')[0];
@@ -420,6 +355,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       const fbPkgDef = getPackageDefinition(userPackage);
 
+      if (!isCurrent()) return;
       setUser({
         id: fbUser.uid,
         name: fullName,
@@ -447,48 +383,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  // Auth State Listeners (Supabase & Firebase)
+  // Resolve the same provider order as referralHeaders and discard late profile responses.
   useEffect(() => {
-    // 1. Firebase Auth listener
-    let unsubscribeFb: (() => void) | undefined;
-    try {
-      unsubscribeFb = onAuthStateChanged(firebaseAuth, (fbUser: FirebaseUser | null) => {
-        if (fbUser) {
-          syncFirebaseUser(fbUser);
+    let revision = 0;
+    let activeId: string | undefined;
+    let disposed = false;
+    const supabase = createClient();
+
+    function refreshSession() {
+      const version = ++revision;
+      const isCurrent = () => !disposed && version === revision;
+      async function restore() {
+        await firebaseAuth.authStateReady();
+        if (!isCurrent()) return;
+        const firebaseUser = firebaseAuth.currentUser;
+        const session = firebaseUser ? null : (await supabase.auth.getSession()).data.session;
+        if (!isCurrent()) return;
+        const nextId = firebaseUser?.uid || session?.user.id;
+        if (activeId !== nextId) {
+          activeId = nextId;
+          setSavedListingIds([]);
+          setUser(previous => previous?.id === nextId ? previous : null);
         }
+        if (firebaseUser) await syncFirebaseUser(firebaseUser, isCurrent);
+        else if (session) await syncSupabaseUser(session.user, isCurrent);
+      }
+      void restore().catch(() => {
+        if (isCurrent()) setUser(null);
       });
-    } catch (fbErr) {
-      console.warn('Firebase auth listener error:', fbErr);
     }
 
-    // 2. Supabase Auth listener
-    let unsubscribeSb: (() => void) | undefined;
-    try {
-      const supabase = createClient();
-
-      supabase.auth.getSession().then(({ data: { session } }) => {
-        if (session?.user && !firebaseAuth.currentUser) {
-          syncSupabaseUser(session.user);
-        }
-      });
-
-      const {
-        data: { subscription },
-      } = supabase.auth.onAuthStateChange(async (event, session) => {
-        if (session?.user) {
-          await syncSupabaseUser(session.user);
-        } else if (event === 'SIGNED_OUT' && !firebaseAuth.currentUser) {
-          setUser(null);
-        }
-      });
-      unsubscribeSb = () => subscription.unsubscribe();
-    } catch {
-      // Offline fallback
-    }
-
+    const unsubscribe = onAuthStateChanged(firebaseAuth, refreshSession);
+    const { data } = supabase.auth.onAuthStateChange(() => {
+      setTimeout(() => { if (!disposed) refreshSession(); }, 0);
+    });
+    refreshSession();
     return () => {
-      if (unsubscribeFb) unsubscribeFb();
-      if (unsubscribeSb) unsubscribeSb();
+      disposed = true;
+      unsubscribe();
+      data.subscription.unsubscribe();
     };
   }, []);
 

@@ -13,16 +13,16 @@ export function OwnerProfileTab() {
   const { user, setUser, addToast } = useApp();
 
   const [formData, setFormData] = useState({
-    name: user?.name || 'Phạm Quốc Dũng',
-    ownerCode: 'CN-00086',
-    phone: user?.phone || '0988 765 432',
-    email: user?.email || 'chunha@hanoirealty.vn',
-    idCard: '001088******',
-    idCardDate: '2022-08-15',
-    address: 'Số 48 Phố Hàng Bông, Phường Hàng Bông, Quận Hoàn Kiếm, Hà Nội',
-    bankAccount: '19038889999015',
-    bankName: 'Techcombank - Chi nhánh Hoàn Kiếm',
-    bankHolder: 'PHAM QUOC DUNG',
+    name: user?.name || '',
+    ownerCode: user?.ownerCode || '',
+    phone: user?.phone || '',
+    email: user?.email || '',
+    idCard: '',
+    idCardDate: '',
+    address: '',
+    bankAccount: '',
+    bankName: '',
+    bankHolder: '',
   });
 
   const [isChangingPass, setIsChangingPass] = useState(false);
@@ -42,11 +42,6 @@ export function OwnerProfileTab() {
       ownerCode: formData.ownerCode,
     };
     setUser(updatedUser as any);
-    if (typeof window !== 'undefined') {
-      try {
-        localStorage.setItem('hanoi_current_user', JSON.stringify(updatedUser));
-      } catch {}
-    }
     addToast('✅ Đã lưu thông tin hồ sơ chủ nhà thành công!', 'success');
   };
 

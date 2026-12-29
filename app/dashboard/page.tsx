@@ -682,6 +682,19 @@ function DashboardContent() {
     },
   ];
 
+  if (!user) {
+    return (
+      <div className="min-h-screen bg-page-bg">
+        <Navbar />
+        <main className="pt-32 text-center">
+          <Link href="/login?redirect=%2Fdashboard" className="font-semibold text-orange-700 underline">
+            Đăng nhập để xem tài khoản
+          </Link>
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-page-bg flex flex-col">
       <Navbar />
@@ -692,9 +705,7 @@ function DashboardContent() {
           <div className="flex items-center gap-4">
             <img
               src={
-                isOwnerUser
-                  ? 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400&auto=format&fit=crop&q=80'
-                  : user?.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80'
+                user?.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80'
               }
               alt="avatar"
               className="h-16 w-16 rounded-2xl object-cover ring-4 ring-accent/20"
@@ -702,7 +713,7 @@ function DashboardContent() {
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-xl font-extrabold text-text-primary">
-                  {isOwnerUser ? 'Phạm Quốc Dũng' : user?.name || 'Môi giới BĐS'}
+                  {user?.name || 'Tài khoản'}
                 </h1>
                 {isOwnerUser ? (
                   <span className="rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase bg-orange-100 text-orange-700">
@@ -727,14 +738,14 @@ function DashboardContent() {
                 )}
               </div>
               <p className="text-xs text-text-secondary mt-0.5">
-                {isOwnerUser ? 'chunha@hanoirealty.vn' : user?.email || 'an@example.com'}
+                {user?.email || ''}
               </p>
               <p className="text-[11px] text-text-muted mt-1">Hạn gói: {user?.packageExpiry || '2026-12-31'}</p>
 
               {/* Mã định danh tài khoản: mỗi tài khoản CHỈ có 1 mã duy nhất theo đúng loại vai trò đăng ký */}
               <div className="flex flex-wrap items-center gap-2 mt-2">
                 {isOwnerUser ? (
-                  <CodeBadge code="CN-00086" label="Mã Chủ nhà" size="sm" />
+                  user.ownerCode && <CodeBadge code={user.ownerCode} label="Mã Chủ nhà" size="sm" />
                 ) : (
                   <>
                     {user && (user.role === 'agent' || user.role === 'broker' || user.role === 'agency') && getUserAgentCode(user) && (
@@ -775,10 +786,10 @@ function DashboardContent() {
                   </div>
                   <div className="min-w-0">
                     <h3 className="text-sm font-bold text-slate-900 leading-tight truncate">
-                      Phạm Quốc Dũng
+                      {user?.name}
                     </h3>
                     <p className="text-xs text-slate-500 mt-0.5 truncate">
-                      Chủ nhà BĐS • Mã CN-00086
+                      Chủ nhà BĐS{user?.ownerCode && ' • Mã ' + user.ownerCode}
                     </p>
                   </div>
                 </div>
@@ -1184,7 +1195,7 @@ function DashboardContent() {
                   exit={{ opacity: 0, y: -10 }}
                   transition={{ duration: 0.2 }}
                 >
-                  <OwnerProfileTab />
+                  <OwnerProfileTab key={user?.id} />
                 </motion.div>
               )}
 

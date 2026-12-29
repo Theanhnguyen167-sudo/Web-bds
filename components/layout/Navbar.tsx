@@ -91,9 +91,11 @@ export const Navbar: React.FC = () => {
   const handleLogout = async () => {
     try {
       const { signOut } = await import('@/lib/supabase/queries/auth');
-      await signOut();
+      const { auth } = await import('@/lib/firebase/config');
+      await Promise.all([signOut(), auth.signOut()]);
     } catch {
-      // Dev fallback
+      addToast('Chưa đăng xuất được. Vui lòng thử lại.', 'error');
+      return;
     }
     setUser(null);
     setUserDropdownOpen(false);
@@ -472,7 +474,7 @@ export const Navbar: React.FC = () => {
             </AnimatePresence>
           </div>
 
-          {/* 4. Notification Bell - Đặt ngay bên phải phần tên người dùng (Trần Minh Hoàng) */}
+          {/* 4. Notification Bell - Đặt ngay bên phải phần tên người dùng */}
           <div className="relative shrink-0">
             <NotificationBell
               isOpen={notifOpen}
